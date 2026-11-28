@@ -1,0 +1,10 @@
+# Dependencies (reinstall with `npm install`)
+node_modules/
+
+# Affinity lock files
+*~lock~
+
+# OS clutter
+.DS_Store
+Thumbs.db
+desktop.ini
