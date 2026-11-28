@@ -175,10 +175,13 @@
     </div>
 
     <!-- VICTORY MODAL & BACKDROP OVERLAY (CENTER OF MAP, BLOCKS ALL MAP INTERACTIONS) -->
-    <!--   <div id="victoryOverlay" class="fixed inset-0 z-50 flex items-center justify-center p-4"> -->
+    <div
+      id="victoryOverlay"
+      class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 transition-opacity duration-300 opacity-0 pointer-events-none"
+    >
     <div
       id="victoryCard"
-      class="absolute bottom-10 z-50 text-text left-1/2 -translate-x-1/2 bg-dark p-5 flex flex-col items-center text-center gap-3 sm:gap-4 transition-transform duration-300 opacity-0 pointer-events-none"
+      class="text-text bg-dark p-5 flex flex-col items-center text-center gap-3 sm:gap-4"
     >
       <!-- Titles -->
 
@@ -215,7 +218,71 @@
         </button>
       </div>
     </div>
-    <!--   </div> -->
+    </div>
+
+    <!-- MAP TRANSITION / LOADING OVERLAY: shown while switching maps until the next one is loaded -->
+    <div
+      id="mapLoadingOverlay"
+      role="status"
+      aria-live="polite"
+      aria-hidden="false"
+      class="fixed inset-0 z-50 flex flex-col items-center justify-center gap-2 px-6 text-center bg-dark text-text transition-opacity duration-300 opacity-100 pointer-events-auto"
+    >
+      <p class="text-xs uppercase tracking-widest text-text/55">Travelling to</p>
+      <h2
+        id="overlayMapTitle"
+        class="font-title text-3xl leading-tight text-accent md:text-5xl"
+      ></h2>
+      <p id="overlayMapEra" class="font-title text-sm text-text md:text-base"></p>
+      <p
+        id="overlayStatus"
+        class="mt-4 min-h-5 text-xs uppercase tracking-widest text-text/55 motion-safe:animate-pulse"
+      ></p>
+    </div>
+
+    <!-- HOW TO PLAY: shown once before the first map, unless the player opted out -->
+    <div
+      id="howToPlayOverlay"
+      aria-hidden="true"
+      class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 transition-opacity duration-300 opacity-0 pointer-events-none"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="howToPlayTitle"
+        class="w-full max-w-sm bg-dark text-text p-5 flex flex-col items-center text-center gap-3 sm:gap-4"
+      >
+        <h2 id="howToPlayTitle" class="font-title text-2xl text-accent">
+          How to play
+        </h2>
+        <ul
+          class="w-full border border-accent p-3 flex flex-col gap-2 text-left text-sm leading-snug text-text/80"
+        >
+          <li>Find each place listed in the panel on the ancient map, one at a time.</li>
+          <li>Every place you find reveals another area of the map: the place is somewhere inside it.</li>
+          <li>A wrong guess costs 100 points: the redder the mark, the further away you are.</li>
+          <li>Find all four places to unlock the next map.</li>
+          <li>Drag to move around, scroll or pinch to zoom.</li>
+        </ul>
+        <label
+          class="flex items-center gap-2 text-xs uppercase tracking-wider text-text/55 cursor-pointer select-none"
+        >
+          <input
+            id="howToPlayDontShow"
+            type="checkbox"
+            class="size-4 accent-accent cursor-pointer"
+          />
+          Don't show this again
+        </label>
+        <button
+          id="btnHowToPlayOk"
+          type="button"
+          class="inline-flex items-center justify-center px-8 text-lg py-2 bg-accent text-white uppercase cursor-pointer"
+        >
+          OK
+        </button>
+      </div>
+    </div>
 
     <!-- Live Coordinate Inspector Tooltip (Can be toggled with key 'I') -->
     <div
@@ -268,8 +335,21 @@
       let isHudHidden = false;
 
       // Victory Modal Elements
-      /*     const victoryOverlay = document.getElementById('victoryOverlay'); */
+      // Map transition overlay elements
+      const mapLoadingOverlay = document.getElementById("mapLoadingOverlay");
+      const overlayMapTitle = document.getElementById("overlayMapTitle");
+      const overlayMapEra = document.getElementById("overlayMapEra");
+      const overlayStatus = document.getElementById("overlayStatus");
+
+      // How to play card
+      const howToPlayOverlay = document.getElementById("howToPlayOverlay");
+      const howToPlayDontShow = document.getElementById("howToPlayDontShow");
+      const btnHowToPlayOk = document.getElementById("btnHowToPlayOk");
+
+      const victoryOverlay = document.getElementById("victoryOverlay");
       const victoryCard = document.getElementById("victoryCard");
+      const VICTORY_DELAY_MS = 1000; // wait after the last pin before showing the card
+      let victoryTimeout = null;
       const victoryMapTitle = document.getElementById("victoryMapTitle");
       const victoryEra = document.getElementById("victoryEra");
       const victoryUnlockedBanner = document.getElementById(
@@ -317,59 +397,128 @@
       let wrongMarks = []; // [{ x, y, dist }]
 
       // Map Image
-      const mapImg = new Image();
+      // The map on screen. Each map's image is loaded once and kept in mapEntries.
+      let mapImg = new Image();
+      let currentEntry = null;
       let isImageLoaded = false;
+
+      // Map size in map coordinates, the same on every device and screen.
+      // Uses the map's declared width/height when set, else the image's own size.
+      function getMapSize() {
+        const mapData = mapsArchive[currentMapIndex];
+        const usingFallback = !currentEntry || currentEntry.isFallback;
+        if (mapData && !usingFallback && mapData.width && mapData.height) {
+          return { w: mapData.width, h: mapData.height };
+        }
+        return { w: mapImg.naturalWidth, h: mapImg.naturalHeight };
+      }
 
       // Per-location asset image cache
       const assetImgCache = new Map();
       function getAssetImage(src) {
         if (!assetImgCache.has(src)) {
           const img = new Image();
+          img.onload = () => render(); // redraw once the icon is ready
           img.src = src;
           assetImgCache.set(src, img);
         }
         return assetImgCache.get(src);
       }
-      // Pre-warm both placeholder assets
-      getAssetImage("images/babylon.svg");
-      getAssetImage("images/map_home.svg");
 
-      // War Fog Parchment Texture
-      const fogImg = new Image();
-      let isFogLoaded = false;
-      let fogPattern = null;
-
-      fogImg.onload = () => {
-        isFogLoaded = true;
-        try {
-          fogPattern = ctx.createPattern(fogImg, "repeat");
-        } catch (err) {
-          console.warn("Could not create fog pattern:", err);
-        }
-        render();
+      // TEXTURES: two repeating tiles built once from images in images/; they move and
+      // zoom with the map. Swap a src for another image (e.g. clouds for the fog) and tune it.
+      const BACKGROUND_TEXTURE = {
+        // fills the canvas, and shows through the map's transparent parts in revealed areas
+        src: "images/map_home.svg",
+        color: "#e8d4b8", // tile background, and the fill until the tile loads
+        tilesAcross: 10, // how many tiles fit across the map's width
+        iconSize: 0.55, // image size as a share of the tile (1 = fills the tile)
+        opacity: 0.12,
+        pattern: null,
       };
-      fogImg.onerror = () => {
-        console.warn("Could not load fog texture image: fog-texture.png");
+      const FOG_TEXTURE = {
+        // covers the parts of the map not revealed yet
+        src: "images/ph_pin.svg",
+        color: "#D3AD78",
+        tilesAcross: 14,
+        iconSize: 0.3,
+        opacity: 0.18,
+        pattern: null,
       };
-      fogImg.src = "fog-texture.png";
+      const TEXTURE_TILE_PX = 128; // tile resolution in pixels
 
-      // CAMERA ANIMATION & DEZOOM STATE
-      let cameraAnimId = null;
+      function loadTexture(texture) {
+        const img = new Image();
+        img.onload = () => {
+          const tile = document.createElement("canvas");
+          tile.width = tile.height = TEXTURE_TILE_PX;
+          const t = tile.getContext("2d");
+          t.fillStyle = texture.color;
+          t.fillRect(0, 0, TEXTURE_TILE_PX, TEXTURE_TILE_PX);
+          const size = TEXTURE_TILE_PX * texture.iconSize;
+          t.globalAlpha = texture.opacity;
+          t.drawImage(img, (TEXTURE_TILE_PX - size) / 2, (TEXTURE_TILE_PX - size) / 2, size, size);
+          texture.pattern = ctx.createPattern(tile, "repeat");
+          render();
+        };
+        img.src = texture.src;
+      }
+      loadTexture(BACKGROUND_TEXTURE);
+      loadTexture(FOG_TEXTURE);
 
-      // QUARTER OPACITY FADE STATE
-      const FADE_DURATION = 950; // ms for smooth quarter reveal fade
-      const mapQuarterRevealTimes = {}; // { [mapIndex]: { [quarterKey]: timestamp } }
+      // Fill style for a texture, with one tile sized in map units (map width W)
+      function textureFill(texture, W) {
+        if (!texture.pattern) return texture.color;
+        const tileSize = W / texture.tilesAcross;
+        texture.pattern.setTransform(new DOMMatrix().scale(tileSize / TEXTURE_TILE_PX));
+        return texture.pattern;
+      }
 
-      function recordQuarterReveal(mapIdx, quarterKey, animate = true) {
-        if (!mapQuarterRevealTimes[mapIdx]) {
-          mapQuarterRevealTimes[mapIdx] = {};
+      /* ========================================================================
+       FRAME LOOP & CAMERA MOTION
+       - render() only asks for a frame; a single requestAnimationFrame callback
+         advances any camera motion and draws once, however many events came in.
+       ======================================================================== */
+      let frameQueued = false;
+      let lastFrameTime = 0;
+
+      // Animated camera move (e.g. back to the overview after a pin is found)
+      let cameraTween = null; // { from: {scale, panX, panY}, to: {...}, start, duration }
+      // Eased zoom toward a target (mouse wheel, +/- buttons, keyboard)
+      let zoomTarget = null; // { scale, x, y }
+      const WHEEL_ZOOM_SPEED = 0.002; // zoom per pixel of wheel scroll
+      const PINCH_ZOOM_SPEED = 0.01; // zoom per pixel of trackpad pinch (ctrl + wheel)
+      const ZOOM_EASE_PER_FRAME = 0.3; // share of the remaining zoom covered each 60fps frame
+
+      function stopCameraMotion() {
+        cameraTween = null;
+        zoomTarget = null;
+      }
+
+      // While the zoom level is changing, draw a pre-rendered bitmap of a vector (SVG)
+      // map instead of re-rasterizing the SVG every frame. Once the zoom has been still
+      // for ZOOM_SETTLE_MS, the SVG itself is drawn again at full sharpness.
+      const MAP_CACHE_MAX_SIDE = 2048; // px; about 9 MB of memory for one map
+      const ZOOM_SETTLE_MS = 150;
+      let mapCache = null;
+      let lastDrawnScale = null;
+      let lastScaleChangeAt = 0;
+      let settleTimer = null;
+
+      // AREA OPACITY FADE STATE
+      const FADE_DURATION = 950; // ms for smooth area reveal fade
+      const mapAreaRevealTimes = {}; // { [mapIndex]: { [areaKey]: timestamp } }
+
+      function recordAreaReveal(mapIdx, areaKey, animate = true) {
+        if (!mapAreaRevealTimes[mapIdx]) {
+          mapAreaRevealTimes[mapIdx] = {};
         }
-        if (typeof mapQuarterRevealTimes[mapIdx][quarterKey] === "undefined") {
-          mapQuarterRevealTimes[mapIdx][quarterKey] = animate
+        if (typeof mapAreaRevealTimes[mapIdx][areaKey] === "undefined") {
+          mapAreaRevealTimes[mapIdx][areaKey] = animate
             ? performance.now()
             : 0;
-        } else if (animate && mapQuarterRevealTimes[mapIdx][quarterKey] === 0) {
-          mapQuarterRevealTimes[mapIdx][quarterKey] = performance.now();
+        } else if (animate && mapAreaRevealTimes[mapIdx][areaKey] === 0) {
+          mapAreaRevealTimes[mapIdx][areaKey] = performance.now();
         }
       }
 
@@ -399,29 +548,198 @@
 
       /*       btnHint.addEventListener("click", useHint); */
       /* const btnVictoryStay = document.getElementById('btnVictoryStay'); */
-      /*       btnVictoryTravel.addEventListener("click", () => {
+      btnVictoryTravel.addEventListener("click", () => {
+        const unlockedId = newlyUnlockedMapId;
         closeVictoryModal();
-        if (newlyUnlockedMapId) {
-          const targetIdx = mapsArchive.findIndex(
-            (m) => m.id === newlyUnlockedMapId,
-          );
+        if (unlockedId) {
+          const targetIdx = mapsArchive.findIndex((m) => m.id === unlockedId);
           if (targetIdx !== -1) {
-            loadMap(targetIdx);
+            goToMap(targetIdx);
           }
         }
-      }); */
+      });
 
-      // Load First Map
-      loadMap(0);
+      // Clicking the backdrop (outside the card) closes it, so the player is never stuck,
+      // e.g. on the last map, which has no "Next Map" button.
+      victoryOverlay.addEventListener("click", (e) => {
+        if (e.target === victoryOverlay) closeVictoryModal();
+      });
 
-      function loadMap(index) {
-        currentMapIndex = index;
-        closeVictoryModal();
+      /* ========================================================================
+       MAP LOADING: "CURRENT + NEXT"
+       - The map being opened loads at high priority.
+       - Once it is on screen and the browser is idle, the map it unlocks is
+         prefetched at low priority, so "Next Map" is usually instant.
+       - Every load is kept, so jumping back to a map never downloads it again.
+       ======================================================================== */
+      const mapEntries = new Map(); // map id -> { img, ready, loaded, isFallback, cache }
 
-        if (cameraAnimId) {
-          cancelAnimationFrame(cameraAnimId);
-          cameraAnimId = null;
+      // Start (or reuse) the load of a map. entry.ready resolves once the image is
+      // downloaded and decoded; a failed load falls back to the map's built-in SVG.
+      function getMapEntry(index, priority = "high") {
+        const mapData = mapsArchive[index];
+        const existing = mapEntries.get(mapData.id);
+        if (existing) return existing;
+
+        const img = new Image();
+        img.decoding = "async";
+        img.fetchPriority = priority;
+        const entry = { img, loaded: false, isFallback: false, cache: null, ready: null };
+        entry.ready = new Promise((resolve) => {
+          const done = () => {
+            entry.loaded = true;
+            resolve(entry);
+          };
+          // decode() prepares the image off the main thread, so the first draw doesn't stutter
+          img.onload = () => img.decode().then(done, done);
+          img.onerror = () => {
+            if (entry.isFallback) return done();
+            entry.isFallback = true;
+            img.src = mapData.fallbackSvg;
+          };
+        });
+        img.src = mapData.image;
+        mapEntries.set(mapData.id, entry);
+        return entry;
+      }
+
+      // Quietly fetch the map this one unlocks, plus its pin icons.
+      // Skipped on data saver or 2G: that map then loads when it is opened.
+      function prefetchNextMap(index) {
+        const locs = mapsArchive[index].locations;
+        const nextId = locs[locs.length - 1] && locs[locs.length - 1].unlocksMapId;
+        const nextIdx = mapsArchive.findIndex((m) => m.id === nextId);
+        if (nextIdx === -1) return;
+        const conn = navigator.connection;
+        if (conn && (conn.saveData || /2g$/.test(conn.effectiveType || ""))) return;
+        const whenIdle = window.requestIdleCallback || ((cb) => setTimeout(cb, 200));
+        whenIdle(
+          () => {
+            getMapEntry(nextIdx, "low");
+            mapsArchive[nextIdx].locations.forEach((l) => l.asset && getAssetImage(l.asset));
+          },
+          { timeout: 2000 },
+        );
+      }
+
+      // Zoom bitmaps take memory (about 9 MB each): keep them only for this map and its neighbours.
+      function freeDistantMapCaches(index) {
+        mapEntries.forEach((entry, id) => {
+          const idx = mapsArchive.findIndex((m) => m.id === id);
+          if (entry.cache && Math.abs(idx - index) > 1) {
+            entry.cache.width = 0; // release the pixels right away
+            entry.cache = null;
+          }
+        });
+      }
+
+      /* ========================================================================
+       MAP TRANSITION OVERLAY
+       - Covers the screen while switching maps (Next Map, timeline jumps, first load).
+       - Waits until the target map is loaded, then reveals it with a fade.
+       ======================================================================== */
+      const OVERLAY_FADE_MS = 300; // matches duration-300 on #mapLoadingOverlay
+      const OVERLAY_MIN_MS = 600; // keep the title readable even when the map is cached
+      let transitionToken = 0;
+      let isTransitioning = false;
+      let isOverlayVisible = true; // the overlay starts visible for the first map
+
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+      /* ========================================================================
+       HOW TO PLAY CARD
+       - Shown over the loading overlay before the first map is revealed.
+       - "Don't show this again" is remembered in localStorage.
+       ======================================================================== */
+      const HOW_TO_PLAY_KEY = "worldFromAMountain.hideHowToPlay";
+      let hasShownFirstMap = false;
+
+      // Storage can be blocked (private mode, disabled site data): then the card just shows
+      function shouldShowHowToPlay() {
+        try {
+          return localStorage.getItem(HOW_TO_PLAY_KEY) !== "1";
+        } catch (_) {
+          return true;
         }
+      }
+
+      function showHowToPlay() {
+        return new Promise((resolve) => {
+          howToPlayOverlay.classList.remove("opacity-0", "pointer-events-none");
+          howToPlayOverlay.classList.add("opacity-100", "pointer-events-auto");
+          howToPlayOverlay.setAttribute("aria-hidden", "false");
+          btnHowToPlayOk.focus();
+
+          btnHowToPlayOk.addEventListener(
+            "click",
+            () => {
+              if (howToPlayDontShow.checked) {
+                try {
+                  localStorage.setItem(HOW_TO_PLAY_KEY, "1");
+                } catch (_) {}
+              }
+              howToPlayOverlay.classList.remove("opacity-100", "pointer-events-auto");
+              howToPlayOverlay.classList.add("opacity-0", "pointer-events-none");
+              howToPlayOverlay.setAttribute("aria-hidden", "true");
+              resolve();
+            },
+            { once: true },
+          );
+        });
+      }
+
+      function setOverlayVisible(visible) {
+        isOverlayVisible = visible;
+        mapLoadingOverlay.classList.toggle("opacity-0", !visible);
+        mapLoadingOverlay.classList.toggle("pointer-events-none", !visible);
+        mapLoadingOverlay.classList.toggle("opacity-100", visible);
+        mapLoadingOverlay.classList.toggle("pointer-events-auto", visible);
+        mapLoadingOverlay.setAttribute("aria-hidden", visible ? "false" : "true");
+      }
+
+      async function goToMap(index) {
+        const token = ++transitionToken; // a newer jump cancels this one
+        isTransitioning = true;
+        closeVictoryModal();
+        stopCameraMotion();
+
+        const mapData = mapsArchive[index];
+        const entry = getMapEntry(index, "high");
+        overlayMapTitle.textContent = mapData.title;
+        overlayMapEra.textContent = [mapData.era.trim(), mapData.author].filter(Boolean).join(" · ");
+        overlayStatus.textContent = entry.loaded ? "" : "Unrolling the map…";
+        entry.ready.then(() => {
+          if (token === transitionToken) overlayStatus.textContent = "";
+        });
+
+        const shownAt = performance.now();
+        const fadeIn = isOverlayVisible ? Promise.resolve() : wait(OVERLAY_FADE_MS);
+        setOverlayVisible(true);
+        await Promise.all([entry.ready, fadeIn]);
+        const left = OVERLAY_MIN_MS - (performance.now() - shownAt);
+        if (left > 0) await wait(left);
+        if (token !== transitionToken) return;
+
+        // Before the very first map is revealed, explain the game (the map is already loaded)
+        if (!hasShownFirstMap) {
+          hasShownFirstMap = true;
+          if (shouldShowHowToPlay()) {
+            await showHowToPlay();
+            if (token !== transitionToken) return;
+          }
+        }
+
+        showMap(index, entry);
+        setOverlayVisible(false);
+        isTransitioning = false;
+      }
+
+      // Put a loaded map on screen (behind the overlay) and set up its game state
+      function showMap(index, entry) {
+        currentMapIndex = index;
+        currentEntry = entry;
+        mapImg = entry.img;
+        isImageLoaded = true;
 
         // Retrieve sequence state and completed markers for this map
         if (typeof mapSequenceIndex[currentMapIndex] === "undefined") {
@@ -439,111 +757,88 @@
         wrongToast.classList.add("opacity-0");
 
         const mapData = mapsArchive[currentMapIndex];
-        isImageLoaded = false;
+        mapData.locations.forEach((l) => l.asset && getAssetImage(l.asset));
 
+        if (!entry.cache) entry.cache = buildMapCache();
+        mapCache = entry.cache;
+        freeDistantMapCaches(index);
+
+        // Areas already found show at once; the active one fades in as the overlay lifts
+        const seqIdx = mapSequenceIndex[currentMapIndex] || 0;
+        for (let i = 0; i < Math.min(seqIdx, mapData.locations.length); i++) {
+          recordAreaReveal(currentMapIndex, `L${i}`, false);
+        }
+        if (seqIdx < mapData.locations.length) {
+          recordAreaReveal(currentMapIndex, `L${seqIdx}`, true);
+        } else {
+          recordAreaReveal(currentMapIndex, "ALL", false);
+        }
+
+        // Fill the panel first: on phones its height decides where the map is centered
         updateTopHUD();
         renderMapSlots();
+        fitToScreen();
+        drawFrame(performance.now()); // ready under the overlay before it fades out
+        prefetchNextMap(index);
+      }
 
-        mapImg.onload = () => {
-          isImageLoaded = true;
-          // Start with less zoomed map in overview mode
-          fitToScreen();
-          updateTopHUD();
-          renderMapSlots();
-
-          // Initialize quarter reveal records for this map
-          const seqIdx = mapSequenceIndex[currentMapIndex] || 0;
-          for (let i = 0; i < seqIdx; i++) {
-            const loc = mapData.locations[i];
-            if (loc && loc.quarter) {
-              recordQuarterReveal(currentMapIndex, loc.quarter, false);
-            }
-          }
-
-          // Active target quarter fades in smoothly
-          if (seqIdx < mapData.locations.length) {
-            const targetLoc = mapData.locations[seqIdx];
-            if (targetLoc && targetLoc.quarter) {
-              recordQuarterReveal(currentMapIndex, targetLoc.quarter, true);
-            }
-          }
-
-          render();
-        };
-
-        mapImg.onerror = () => {
-          if (mapImg.src !== mapData.fallbackSvg) {
-            mapImg.src = mapData.fallbackSvg;
-          }
-        };
-
-        mapImg.src = mapData.image;
+      // Pre-render a vector map once into a bitmap used while zooming (see MAP_CACHE_MAX_SIDE).
+      // Raster maps (JPG/PNG) need no cache: the browser already draws them cheaply.
+      function buildMapCache() {
+        const src = mapImg.src;
+        const isVector =
+          /\.svg([?#]|$)/i.test(src) || src.startsWith("data:image/svg");
+        const { w, h } = getMapSize();
+        if (!isVector || !w || !h) return null;
+        const k = MAP_CACHE_MAX_SIDE / Math.max(w, h);
+        const cache = document.createElement("canvas");
+        cache.width = Math.round(w * k);
+        cache.height = Math.round(h * k);
+        cache.getContext("2d").drawImage(mapImg, 0, 0, cache.width, cache.height);
+        return cache;
       }
 
       /* ========================================================================
-       QUARTERS (QUADRANTS) GEOMETRY & UNMASKING LOGIC
+       REVEAL AREAS
+       - Each place gets one big area of the map that contains it, chosen at
+         random once per game. The place is never at the area's center (nor on
+         its edge), so the area hints where to look without giving it away.
        ======================================================================== */
-      function getQuarterRect(locOrQuarter, mapW, mapH) {
-        const qKey =
-          typeof locOrQuarter === "string"
-            ? locOrQuarter
-            : locOrQuarter.quarter || "TL";
-        const mx = mapW / 2;
-        const my = mapH / 2;
+      const AREA_SIZE = 0.5; // area width/height as a share of the map's width/height
+      const AREA_EDGE_MARGIN = 0.1; // keep the place this far inside the area's edges
+      const AREA_MIN_OFF_CENTER = 0.15; // and at least this far from the area's center
+      const revealAreas = {}; // { [mapIndex]: [{ x, y, w, h, key }, ...] }
 
-        switch (qKey.toUpperCase()) {
-          case "TL":
-            return { x: 0, y: 0, w: mx, h: my, key: "TL", name: "Top-Left" };
-          case "TR":
-            return { x: mx, y: 0, w: mx, h: my, key: "TR", name: "Top-Right" };
-          case "BL":
-            return {
-              x: 0,
-              y: my,
-              w: mx,
-              h: my,
-              key: "BL",
-              name: "Bottom-Left",
-            };
-          case "BR":
-            return {
-              x: mx,
-              y: my,
-              w: mx,
-              h: my,
-              key: "BR",
-              name: "Bottom-Right",
-            };
-          default:
-            if (locOrQuarter.xpos < mx && locOrQuarter.ypos < my)
-              return { x: 0, y: 0, w: mx, h: my, key: "TL", name: "Top-Left" };
-            if (locOrQuarter.xpos >= mx && locOrQuarter.ypos < my)
-              return {
-                x: mx,
-                y: 0,
-                w: mx,
-                h: my,
-                key: "TR",
-                name: "Top-Right",
-              };
-            if (locOrQuarter.xpos < mx && locOrQuarter.ypos >= my)
-              return {
-                x: 0,
-                y: my,
-                w: mx,
-                h: my,
-                key: "BL",
-                name: "Bottom-Left",
-              };
-            return {
-              x: mx,
-              y: my,
-              w: mx,
-              h: my,
-              key: "BR",
-              name: "Bottom-Right",
-            };
+      // The reveal area of a place on the current map (created on first use, then kept)
+      function getRevealArea(mapIdx, locIdx) {
+        if (!revealAreas[mapIdx]) revealAreas[mapIdx] = [];
+        if (revealAreas[mapIdx][locIdx]) return revealAreas[mapIdx][locIdx];
+
+        const loc = mapsArchive[mapIdx].locations[locIdx];
+        const { w: W, h: H } = getMapSize();
+        const aw = W * AREA_SIZE;
+        const ah = H * AREA_SIZE;
+        const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+        const span = 1 - 2 * AREA_EDGE_MARGIN;
+
+        let best = null;
+        let bestOff = -1;
+        for (let attempt = 0; attempt < 40; attempt++) {
+          // Random spot for the place inside the area, then keep the area on the map
+          const u = AREA_EDGE_MARGIN + Math.random() * span;
+          const v = AREA_EDGE_MARGIN + Math.random() * span;
+          const x = clamp(loc.xpos - u * aw, 0, W - aw);
+          const y = clamp(loc.ypos - v * ah, 0, H - ah);
+          // Where the place really ends up once the area is kept on the map
+          const off = Math.hypot((loc.xpos - x) / aw - 0.5, (loc.ypos - y) / ah - 0.5);
+          if (off > bestOff) {
+            best = { x, y, w: aw, h: ah, key: `L${locIdx}` };
+            bestOff = off;
+          }
+          if (off >= AREA_MIN_OFF_CENTER) break;
         }
+        revealAreas[mapIdx][locIdx] = best;
+        return best;
       }
 
       function getCurrentTargetLocation() {
@@ -566,63 +861,22 @@
         return seqIdx >= current.locations.length;
       }
 
-      // Returns array of currently unmasked quarters [{ x, y, w, h, key, isTarget }]
-      function getRevealedQuarters() {
+      // Areas currently visible: one per found place plus the one being searched.
+      // Once every place is found, the whole map ("ALL") is added on top.
+      function getRevealedAreas() {
         const currentMap = mapsArchive[currentMapIndex];
         if (!currentMap || !currentMap.locations || !isImageLoaded) return [];
 
         const seqIdx = mapSequenceIndex[currentMapIndex] || 0;
-        const W = mapImg.width;
-        const H = mapImg.height;
-
-        // If all 4 locations discovered, all 4 quarters are unmasked
-        if (seqIdx >= currentMap.locations.length) {
-          return [
-            { x: 0, y: 0, w: W / 2, h: H / 2, key: "TL", name: "Top-Left" },
-            {
-              x: W / 2,
-              y: 0,
-              w: W / 2,
-              h: H / 2,
-              key: "TR",
-              name: "Top-Right",
-            },
-            {
-              x: 0,
-              y: H / 2,
-              w: W / 2,
-              h: H / 2,
-              key: "BL",
-              name: "Bottom-Left",
-            },
-            {
-              x: W / 2,
-              y: H / 2,
-              w: W / 2,
-              h: H / 2,
-              key: "BR",
-              name: "Bottom-Right",
-            },
-          ];
-        }
-
-        // Reveal quarters corresponding to found locations and current active target
+        const total = currentMap.locations.length;
         const revealed = [];
-        const seen = new Set();
-        const count = Math.min(seqIdx + 1, currentMap.locations.length);
-
-        for (let i = 0; i < count; i++) {
-          const loc = currentMap.locations[i];
-          const qRect = getQuarterRect(loc, W, H);
-          if (!seen.has(qRect.key)) {
-            seen.add(qRect.key);
-            revealed.push({
-              ...qRect,
-              isTarget: i === seqIdx,
-            });
-          }
+        for (let i = 0; i < Math.min(seqIdx + 1, total); i++) {
+          revealed.push({ ...getRevealArea(currentMapIndex, i), isTarget: i === seqIdx });
         }
-
+        if (seqIdx >= total) {
+          const { w: W, h: H } = getMapSize();
+          revealed.push({ x: 0, y: 0, w: W, h: H, key: "ALL" });
+        }
         return revealed;
       }
 
@@ -745,7 +999,7 @@
 
           circle.setAttribute(
             "title",
-            `${map.era} — ${map.title} (${isCompleted ? "Completed ✓ (All 4 Quarters Revealed)" : isUnlocked ? (isCurrent ? "Current" : "Unlocked - Click to switch") : "Locked"})`,
+            `${map.era} — ${map.title} (${isCompleted ? "Completed ✓ (Map revealed)" : isUnlocked ? (isCurrent ? "Current" : "Unlocked - Click to switch") : "Locked"})`,
           );
           circle.setAttribute("aria-label", `${map.era}: ${map.title}`);
 
@@ -753,7 +1007,7 @@
             /*  circle.textContent = isCompleted ? '✓' : (archiveIdx + 1); */
             if (!isCurrent) {
               circle.addEventListener("click", () => {
-                loadMap(archiveIdx);
+                goToMap(archiveIdx);
               });
             }
           } else {
@@ -812,10 +1066,7 @@
       } */
 
       function panToCoords(worldX, worldY) {
-        if (cameraAnimId) {
-          cancelAnimationFrame(cameraAnimId);
-          cameraAnimId = null;
-        }
+        stopCameraMotion();
         scale = Math.max(scale, 1.15);
         const b = getVisibleViewportBounds();
         const centerX = b.padLeft + b.availWidth / 2;
@@ -825,13 +1076,23 @@
         render();
       }
 
+      // Re-center the map when the screen shape changes (window resize, rotation).
+      // Height-only changes, like a mobile address bar showing or hiding, keep the view.
+      let lastViewportWidth = window.innerWidth;
+
       function resizeCanvas() {
+        const widthChanged = window.innerWidth !== lastViewportWidth;
+        lastViewportWidth = window.innerWidth;
+        if (widthChanged && isImageLoaded) {
+          fitToScreen();
+        }
         const dpr = window.devicePixelRatio || 1;
         canvas.width = Math.round(window.innerWidth * dpr);
         canvas.height = Math.round(window.innerHeight * dpr);
         canvas.style.width = `${window.innerWidth}px`;
         canvas.style.height = `${window.innerHeight}px`;
-        render();
+        // Resizing clears the canvas, so redraw right away to avoid a blank frame
+        drawFrame(performance.now());
       }
 
       /* ========================================================================
@@ -858,20 +1119,70 @@
         };
       }
 
-      /* ========================================================================
-       MAIN CANVAS RENDER
-       - Draws war fog PNG texture over unrevealed map area
-       - Fades in newly revealed quarters with smooth opacity transition
-       - When all 4 pins discovered: reveal all map
-       ======================================================================== */
+      // Ask for a redraw on the next frame. Many calls in one frame cost one draw.
       function render() {
+        if (frameQueued) return;
+        frameQueued = true;
+        requestAnimationFrame(frame);
+      }
+
+      function frame(now) {
+        frameQueued = false;
+        const moving = stepCameraMotion(now);
+        const fading = drawFrame(performance.now());
+        if (moving || fading) render();
+      }
+
+      // Advance the camera tween or eased zoom by one frame. Returns true while moving.
+      function stepCameraMotion(now) {
+        // Time since the previous frame; after an idle pause, count it as one normal frame
+        const sinceLast = now - lastFrameTime;
+        const dt = sinceLast > 0 && sinceLast < 50 ? sinceLast : 16.7;
+        lastFrameTime = now;
+
+        if (cameraTween) {
+          const t = Math.min(
+            1,
+            Math.max(0, (performance.now() - cameraTween.start) / cameraTween.duration),
+          );
+          const ease = 1 - Math.pow(1 - t, 3); // easeOutCubic
+          const { from, to } = cameraTween;
+          scale = from.scale + (to.scale - from.scale) * ease;
+          panX = from.panX + (to.panX - from.panX) * ease;
+          panY = from.panY + (to.panY - from.panY) * ease;
+          if (t >= 1) cameraTween = null;
+          return cameraTween !== null;
+        }
+
+        if (zoomTarget) {
+          const remaining = Math.log(zoomTarget.scale / scale);
+          if (Math.abs(remaining) < 0.002) {
+            applyZoom(zoomTarget.scale, zoomTarget.x, zoomTarget.y);
+            zoomTarget = null;
+            return false;
+          }
+          // Frame-rate independent easing: same feel at 60Hz and 120Hz
+          const k = 1 - Math.pow(1 - ZOOM_EASE_PER_FRAME, dt / 16.7);
+          applyZoom(scale * Math.exp(remaining * k), zoomTarget.x, zoomTarget.y);
+          return true;
+        }
+
+        return false;
+      }
+
+      /* ========================================================================
+       MAIN CANVAS DRAW (called once per frame by frame(), or directly on resize)
+       - Draws war fog over unrevealed map area
+       - Fades in newly revealed areas with smooth opacity transition
+       - When all 4 pins discovered: reveal all map
+       - Returns true while an area is still fading in
+       ======================================================================== */
+      function drawFrame(now) {
         const dpr = window.devicePixelRatio || 1;
 
         ctx.save();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-        drawBackgroundDots(dpr);
 
         // Apply Pan & Zoom Transform
         ctx.setTransform(
@@ -887,107 +1198,95 @@
 
         if (isImageLoaded) {
           const fullyDiscovered = isMapFullyDiscovered();
-          const W = mapImg.width;
-          const H = mapImg.height;
+          const { w: W, h: H } = getMapSize();
           const mx = W / 2;
           const my = H / 2;
-          const now = performance.now();
 
-          // 1. DRAW WAR FOG PARCHMENT TEXTURE ACROSS ENTIRE MAP BOUNDARY [0, 0, W, H]
-          ctx.save();
-          /*           ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
-          ctx.shadowBlur = 40 / scale;
-          ctx.shadowOffsetY = 15 / scale;
- */
-          if (isFogLoaded && fogImg.complete) {
-            if (!fogPattern) {
-              try {
-                fogPattern = ctx.createPattern(fogImg, "repeat");
-              } catch (_) {}
-            }
-            if (fogPattern) {
-              ctx.fillStyle = fogPattern;
-              ctx.fillRect(0, 0, W, H);
-              // Warm antique glaze to give depth to the uncharted fog
-              /*  ctx.fillStyle = "rgba(18, 14, 10, 0.45)"; */
-              ctx.fillRect(0, 0, W, H);
-            } else {
-              ctx.fillStyle = "#000000";
-              ctx.fillRect(0, 0, W, H);
-            }
-          } else {
-            ctx.fillStyle = "#D3AD78";
-            ctx.fillRect(0, 0, W, H);
+          // While the zoom is changing, draw the cheap pre-rendered bitmap (vector maps only)
+          if (scale !== lastDrawnScale) {
+            lastDrawnScale = scale;
+            lastScaleChangeAt = now;
+            clearTimeout(settleTimer);
+            settleTimer = setTimeout(render, ZOOM_SETTLE_MS); // sharp redraw once still
           }
+          const isZooming = now - lastScaleChangeAt < ZOOM_SETTLE_MS;
+          const mapSource = isZooming && mapCache ? mapCache : mapImg;
 
-          /*      ctx.shadowColor = "transparent";
-          ctx.lineWidth = 2 / scale;
-          ctx.strokeStyle = "rgba(212, 175, 55, 0.25)";
-          ctx.strokeRect(0, 0, W, H);
-          ctx.restore(); */
+          // 0. BACKGROUND TEXTURE ACROSS THE WHOLE VISIBLE CANVAS
+          const backgroundFill = textureFill(BACKGROUND_TEXTURE, W);
+          ctx.fillStyle = backgroundFill;
+          ctx.fillRect(-panX / scale, -panY / scale, window.innerWidth / scale, window.innerHeight / scale);
 
-          const revealedQuarters = getRevealedQuarters();
-          const revealedKeys = new Set(revealedQuarters.map((q) => q.key));
+          // 1. DRAW THE FOG OF WAR ACROSS THE WHOLE MAP [0, 0, W, H]
+          ctx.fillStyle = textureFill(FOG_TEXTURE, W);
+          ctx.fillRect(0, 0, W, H);
 
-          // 2. DRAW "TERRA INCOGNITA" WATERMARK ON UNREVEALED QUARTERS
+          const revealedAreas = getRevealedAreas();
+
+          // 2. DRAW "TERRA INCOGNITA" WATERMARKS WHERE THE MAP IS STILL HIDDEN
           if (!fullyDiscovered) {
-            const allQuarterRects = [
-              { key: "TL", x: 0, y: 0, w: mx, h: my },
-              { key: "TR", x: mx, y: 0, w: mx, h: my },
-              { key: "BL", x: 0, y: my, w: mx, h: my },
-              { key: "BR", x: mx, y: my, w: mx, h: my },
-            ];
-
-            allQuarterRects.forEach((q) => {
-              if (!revealedKeys.has(q.key)) {
-                const cx = q.x + q.w / 2;
-                const cy = q.y + q.h / 2;
-                ctx.save();
-                ctx.font = `italic 700 ${Math.max(13, 20 / scale)}px "Palatino Linotype", Georgia, serif`;
-                ctx.fillStyle = "rgba(212, 175, 55, 0.16)";
-                ctx.textAlign = "center";
-                ctx.textBaseline = "middle";
-                ctx.fillText("TERRA INCOGNITA", cx, cy);
-                ctx.restore();
-              }
+            const isRevealed = (x, y) =>
+              revealedAreas.some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
+            ctx.font = `italic 700 ${Math.max(13, 20 / scale)}px "Palatino Linotype", Georgia, serif`;
+            ctx.fillStyle = "rgba(212, 175, 55, 0.16)";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            [
+              [mx / 2, my / 2],
+              [mx * 1.5, my / 2],
+              [mx / 2, my * 1.5],
+              [mx * 1.5, my * 1.5],
+            ].forEach(([x, y]) => {
+              if (!isRevealed(x, y)) ctx.fillText("TERRA INCOGNITA", x, y);
             });
           }
 
-          // 3. DRAW REVEALED QUARTERS WITH OPACITY FADE
-          revealedQuarters.forEach((q) => {
-            let alpha = 1.0;
+          // 3. DRAW REVEALED AREAS WITH OPACITY FADE
+          // Fully revealed areas share one clip and one draw of the map;
+          // only areas still fading in are drawn on their own.
+          const steady = [];
+          const fadingIn = [];
+          revealedAreas.forEach((area) => {
             const revealTime =
-              (mapQuarterRevealTimes[currentMapIndex] &&
-                mapQuarterRevealTimes[currentMapIndex][q.key]) ||
+              (mapAreaRevealTimes[currentMapIndex] &&
+                mapAreaRevealTimes[currentMapIndex][area.key]) ||
               0;
-            if (revealTime > 0) {
-              const elapsed = now - revealTime;
-              if (elapsed < FADE_DURATION) {
-                const progress = Math.max(
-                  0,
-                  Math.min(1, elapsed / FADE_DURATION),
-                );
-                alpha = Math.sin((progress * Math.PI) / 2); // silky smooth ease-out fade
-                needsNextFrame = true;
-              }
+            const elapsed = now - revealTime;
+            if (revealTime > 0 && elapsed < FADE_DURATION) {
+              const progress = Math.max(0, elapsed / FADE_DURATION);
+              fadingIn.push({ area, alpha: Math.sin((progress * Math.PI) / 2) }); // ease-out fade
+              needsNextFrame = true;
+            } else {
+              steady.push(area);
             }
+          });
 
-            // Draw clipped slice of map image with fading alpha
+          // A revealed area is a hole in the fog: the background (aligned with the rest
+          // of the canvas) shows through the map's transparent parts
+          const drawRevealedMap = () => {
+            ctx.fillStyle = backgroundFill;
+            ctx.fillRect(0, 0, W, H);
+            ctx.drawImage(mapSource, 0, 0, W, H);
+          };
+
+          if (steady.some((area) => area.key === "ALL")) {
+            drawRevealedMap(); // whole map: no clip needed
+          } else if (steady.length > 0) {
             ctx.save();
             ctx.beginPath();
-            ctx.rect(q.x, q.y, q.w, q.h);
+            steady.forEach((area) => ctx.rect(area.x, area.y, area.w, area.h)); // union of areas
+            ctx.clip();
+            drawRevealedMap();
+            ctx.restore();
+          }
+
+          fadingIn.forEach(({ area, alpha }) => {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(area.x, area.y, area.w, area.h);
             ctx.clip();
             ctx.globalAlpha = alpha;
-            ctx.drawImage(mapImg, 0, 0);
-            ctx.restore();
-
-            // Quarter golden outline with matching alpha
-            ctx.save();
-            /*             ctx.strokeStyle = q.isTarget
-              ? `rgba(245, 158, 11, ${0.75 * alpha})`
-              : `rgba(212, 175, 55, ${0.4 * alpha})`;
-            ctx.lineWidth = (q.isTarget ? 2.5 : 1.5) / scale;
-            ctx.strokeRect(q.x, q.y, q.w, q.h); */
+            drawRevealedMap();
             ctx.restore();
           });
 
@@ -1040,9 +1339,9 @@
           if (
             inspectorMode &&
             hoverCoords.x >= 0 &&
-            hoverCoords.x <= mapImg.width &&
+            hoverCoords.x <= W &&
             hoverCoords.y >= 0 &&
-            hoverCoords.y <= mapImg.height
+            hoverCoords.y <= H
           ) {
             drawInspectorReticle(hoverCoords.x, hoverCoords.y);
           }
@@ -1050,10 +1349,7 @@
 
         ctx.restore();
 
-        // If any quarter is currently fading and no camera animation is driving frames, schedule next frame
-        if (needsNextFrame && !cameraAnimId) {
-          requestAnimationFrame(render);
-        }
+        return needsNextFrame;
       }
 
       /* ========================================================================
@@ -1175,12 +1471,11 @@
             pinSize * 2,
           );
         } else {
-          // Fallback: simple golden dot while SVG loads; re-render when ready
+          // Fallback: simple golden dot while the icon loads (its onload redraws)
           ctx.beginPath();
           ctx.arc(x, y, 8 * s, 0, Math.PI * 2);
           ctx.fillStyle = "#f7df94";
           ctx.fill();
-          img.onload = () => render();
         }
 
         ctx.restore();
@@ -1212,21 +1507,6 @@
         ctx.restore();
       }
 
-      function drawBackgroundDots(dpr) {
-        const gridSize = 45 * scale * dpr;
-        if (gridSize < 12) return;
-
-        const startX = (panX * dpr) % gridSize;
-        const startY = (panY * dpr) % gridSize;
-
-        ctx.fillStyle = "rgba(212, 175, 55, 0.04)";
-        for (let x = startX; x < canvas.width; x += gridSize) {
-          for (let y = startY; y < canvas.height; y += gridSize) {
-            ctx.fillRect(x - 1, y - 1, 2, 2);
-          }
-        }
-      }
-
       /* ========================================================================
        MAP CLICK HANDLING & QUARTER DISCOVERY
        ======================================================================== */
@@ -1237,11 +1517,12 @@
         const worldY = (clientY - panY) / scale;
 
         // Ignore clicks outside the map image
+        const mapSize = getMapSize();
         if (
           worldX < 0 ||
-          worldX > mapImg.width ||
+          worldX > mapSize.w ||
           worldY < 0 ||
-          worldY > mapImg.height
+          worldY > mapSize.h
         ) {
           return;
         }
@@ -1259,10 +1540,9 @@
           return;
         }
 
-        // If map is not fully discovered, player must click inside the unmasked quarters!
+        // If map is not fully discovered, player must click inside a revealed area
         if (!isMapFullyDiscovered()) {
-          const revealedQuarters = getRevealedQuarters();
-          const isInsideRevealed = revealedQuarters.some(
+          const isInsideRevealed = getRevealedAreas().some(
             (q) =>
               worldX >= q.x &&
               worldX <= q.x + q.w &&
@@ -1271,7 +1551,7 @@
           );
           if (!isInsideRevealed) {
             showToast(
-              "Uncharted territory! Search within the revealed quarter of the map.",
+              "Uncharted territory! Search within the revealed area of the map.",
               false,
             );
             return;
@@ -1315,25 +1595,25 @@
           const isSequenceComplete = nextSeqIdx >= targetObj.total;
 
           if (!isSequenceComplete) {
-            // Intermediate location found! Reveal next quarter with opacity fade
+            // Intermediate location found! Reveal the next place's area with opacity fade
             const nextLoc = currentMap.locations[nextSeqIdx];
-            recordQuarterReveal(currentMapIndex, nextLoc.quarter, true);
+            recordAreaReveal(currentMapIndex, `L${nextSeqIdx}`, true);
             showToast(
-              `★ ${targetLoc.name} found! (+${awardedPoints} pts). New quarter revealed: ${nextLoc.name} (${nextSeqIdx + 1}/4)`,
+              `★ ${targetLoc.name} found! (+${awardedPoints} pts). New area revealed: ${nextLoc.name} (${nextSeqIdx + 1}/4)`,
               true,
             );
             updateTopHUD();
 
-            // Smoothly dezoom from the map to view the newly revealed quarter in full context
+            // Smoothly dezoom from the map to view the newly revealed area in full context
             dezoomToOverview(950);
           } else {
-            // FINAL (4TH) PIN DISCOVERED: UNLOCK NEW MAP & REVEAL ALL MAP & SHOW VICTORY MODAL
-            recordQuarterReveal(currentMapIndex, targetLoc.quarter, false);
+            // FINAL (4TH) PIN DISCOVERED: UNLOCK NEW MAP & FADE IN THE WHOLE MAP & SHOW VICTORY MODAL
+            recordAreaReveal(currentMapIndex, "ALL", true);
             dezoomToOverview(950);
             triggerMapVictory(targetLoc, awardedPoints, dist);
           }
         } else {
-          // WRONG GUESS (within revealed quarter)
+          // WRONG GUESS (within a revealed area)
           handleWrongGuess(worldX, worldY, dist);
         }
 
@@ -1423,43 +1703,54 @@
           btnVictoryTravel?.classList.add("hidden");
         }
 
-        // Open Center Overlay & Block Interactions
-        isVictoryModalOpen = true;
-        if (victoryCard) {
-          victoryCard.classList.remove("opacity-0", "pointer-events-none");
-          victoryCard.classList.add("opacity-100", "pointer-events-auto");
-        }
-        /*       victoryCard.classList.remove('scale-95');
-      victoryCard.classList.add('scale-100'); */
+        // Show the centered card over a dark backdrop after a short pause,
+        // so the player first sees the whole map revealed.
+        clearTimeout(victoryTimeout);
+        victoryTimeout = setTimeout(() => {
+          victoryTimeout = null;
+          isVictoryModalOpen = true;
+          victoryOverlay.classList.remove("opacity-0", "pointer-events-none");
+          victoryOverlay.classList.add("opacity-100", "pointer-events-auto");
+        }, VICTORY_DELAY_MS);
       }
 
       function closeVictoryModal() {
+        clearTimeout(victoryTimeout);
+        victoryTimeout = null;
         isVictoryModalOpen = false;
-        victoryCard.classList.remove("opacity-100", "pointer-events-auto");
-        victoryCard.classList.add("opacity-0", "pointer-events-none");
-        /*       victoryCard.classList.remove('scale-100');
-      victoryCard.classList.add('scale-95'); */
+        victoryOverlay.classList.remove("opacity-100", "pointer-events-auto");
+        victoryOverlay.classList.add("opacity-0", "pointer-events-none");
         render();
       }
 
       // Pan & Zoom Mechanics
-      function zoomToPoint(newScale, clientX, clientY) {
-        if (isVictoryModalOpen) return;
-        if (cameraAnimId) {
-          cancelAnimationFrame(cameraAnimId);
-          cameraAnimId = null;
-        }
-        newScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, newScale));
-        if (newScale === scale) return;
+      const clampScale = (s) => Math.max(MIN_SCALE, Math.min(MAX_SCALE, s));
 
+      // Set the zoom, keeping the map point under (clientX, clientY) fixed on screen
+      function applyZoom(newScale, clientX, clientY) {
+        newScale = clampScale(newScale);
         const worldX = (clientX - panX) / scale;
         const worldY = (clientY - panY) / scale;
-
         scale = newScale;
         panX = clientX - worldX * scale;
         panY = clientY - worldY * scale;
+      }
 
-        updateTopHUD();
+      // Immediate zoom: follows fingers or a trackpad pinch exactly
+      function zoomToPoint(newScale, clientX, clientY) {
+        if (isVictoryModalOpen) return;
+        stopCameraMotion();
+        applyZoom(newScale, clientX, clientY);
+        render();
+      }
+
+      // Eased zoom: mouse wheel notches, +/- buttons and keys glide instead of jumping.
+      // Repeated calls add up into one target.
+      function smoothZoomBy(factor, clientX, clientY) {
+        if (isVictoryModalOpen) return;
+        cameraTween = null;
+        const base = zoomTarget ? zoomTarget.scale : scale;
+        zoomTarget = { scale: clampScale(base * factor), x: clientX, y: clientY };
         render();
       }
 
@@ -1487,36 +1778,52 @@
         };
       }
 
-      // Calculates comfortable overview framing so map starts less zoomed and dezooms cleanly
+      // Overview framing.
+      // Desktop: the whole map, centered in the visible area.
+      // Mobile: MOBILE_ZOOM_MULTIPLIER times closer, centered on the area being
+      // searched (the first place's area at the start); the whole map once it is complete.
+      const MOBILE_ZOOM_MULTIPLIER = 2;
+
       function getOverviewTransform() {
-        if (!isImageLoaded || !mapImg.width || !mapImg.height) {
+        const { w: mapW, h: mapH } = getMapSize();
+        if (!isImageLoaded || !mapW || !mapH) {
           return { scale: 1, panX: 0, panY: 0 };
         }
 
         const b = getVisibleViewportBounds();
-        const scaleX = b.availWidth / mapImg.width;
-        const scaleY = b.availHeight / mapImg.height;
-        const fitScale = Math.min(scaleX, scaleY);
+        const isDesktop = window.innerWidth >= 768;
+        const fitScale = Math.min(b.availWidth / mapW, b.availHeight / mapH);
+        const overviewScale = Math.min(
+          MAX_SCALE,
+          isDesktop ? fitScale : fitScale * MOBILE_ZOOM_MULTIPLIER,
+        );
 
-        const fitPanX =
-          b.padLeft + (b.availWidth - mapImg.width * fitScale) / 2;
-        const fitPanY =
-          b.padTop + (b.availHeight - mapImg.height * fitScale) / 2;
+        // Map point to put at the center of the visible area
+        let focusX = mapW / 2;
+        let focusY = mapH / 2;
+        const target = getCurrentTargetLocation();
+        if (!isDesktop && target) {
+          const q = getRevealArea(currentMapIndex, target.index);
+          focusX = q.x + q.w / 2;
+          focusY = q.y + q.h / 2;
+        }
 
-        return { scale: fitScale, panX: fitPanX, panY: fitPanY };
+        const centerX = b.padLeft + b.availWidth / 2;
+        const centerY = b.padTop + b.availHeight / 2;
+
+        return {
+          scale: overviewScale,
+          panX: centerX - focusX * overviewScale,
+          panY: centerY - focusY * overviewScale,
+        };
       }
 
       function fitToScreen() {
-        if (cameraAnimId) {
-          cancelAnimationFrame(cameraAnimId);
-          cameraAnimId = null;
-        }
+        stopCameraMotion();
         const t = getOverviewTransform();
         scale = t.scale;
         panX = t.panX;
         panY = t.panY;
-
-        updateTopHUD();
         render();
       }
 
@@ -1532,62 +1839,31 @@
         targetPanY,
         duration = 950,
       ) {
-        if (cameraAnimId) {
-          cancelAnimationFrame(cameraAnimId);
-          cameraAnimId = null;
-        }
-
-        const startScale = scale;
-        const startPanX = panX;
-        const startPanY = panY;
-        const startTime = performance.now();
-
-        function easeOutCubic(t) {
-          return 1 - Math.pow(1 - t, 3);
-        }
-
-        function step(now) {
-          const elapsed = now - startTime;
-          const progress = Math.min(1, elapsed / duration);
-          const ease = easeOutCubic(progress);
-
-          scale = startScale + (targetScale - startScale) * ease;
-          panX = startPanX + (targetPanX - startPanX) * ease;
-          panY = startPanY + (targetPanY - startPanY) * ease;
-
-          render();
-
-          if (progress < 1) {
-            cameraAnimId = requestAnimationFrame(step);
-          } else {
-            cameraAnimId = null;
-            render();
-          }
-        }
-
-        cameraAnimId = requestAnimationFrame(step);
+        stopCameraMotion();
+        // Stepped by the frame loop (stepCameraMotion)
+        cameraTween = {
+          from: { scale, panX, panY },
+          to: { scale: targetScale, panX: targetPanX, panY: targetPanY },
+          start: performance.now(),
+          duration,
+        };
+        render();
       }
 
       function resetZoom() {
         if (!isImageLoaded || isVictoryModalOpen) return;
-        if (cameraAnimId) {
-          cancelAnimationFrame(cameraAnimId);
-          cameraAnimId = null;
-        }
+        stopCameraMotion();
+        const { w: mapW, h: mapH } = getMapSize();
         scale = 1;
-        panX = (window.innerWidth - mapImg.width) / 2;
-        panY = (window.innerHeight - mapImg.height) / 2;
-        updateTopHUD();
+        panX = (window.innerWidth - mapW) / 2;
+        panY = (window.innerHeight - mapH) / 2;
         render();
       }
 
       // Pointer Events (Mobile Touch & Mouse Gestures)
       canvas.addEventListener("pointerdown", (e) => {
         if (isVictoryModalOpen) return;
-        if (cameraAnimId) {
-          cancelAnimationFrame(cameraAnimId);
-          cameraAnimId = null;
-        }
+        stopCameraMotion();
         canvas.setPointerCapture(e.pointerId);
         activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -1646,8 +1922,13 @@
           };
 
           if (pinchStartDist > 0) {
-            const newScale = pinchStartScale * (currentDist / pinchStartDist);
-            zoomToPoint(newScale, currentCenter.x, currentCenter.y);
+            // Zoom around the fingers' midpoint and follow it as it moves: one redraw
+            stopCameraMotion();
+            applyZoom(
+              pinchStartScale * (currentDist / pinchStartDist),
+              currentCenter.x,
+              currentCenter.y,
+            );
             panX += currentCenter.x - pinchCenter.x;
             panY += currentCenter.y - pinchCenter.y;
             pinchCenter = currentCenter;
@@ -1696,59 +1977,46 @@
         (e) => {
           e.preventDefault();
           if (isVictoryModalOpen) return;
-          if (cameraAnimId) {
-            cancelAnimationFrame(cameraAnimId);
-            cameraAnimId = null;
+          // Zoom in proportion to how far the wheel actually scrolled, so a trackpad's
+          // many tiny events and a mouse's big notches both feel right.
+          let dy = e.deltaY;
+          if (e.deltaMode === 1) dy *= 16; // lines
+          else if (e.deltaMode === 2) dy *= window.innerHeight; // pages
+          dy = Math.max(-150, Math.min(150, dy));
+          if (e.ctrlKey) {
+            // Trackpad pinch: follow the fingers directly
+            zoomToPoint(scale * Math.exp(-dy * PINCH_ZOOM_SPEED), e.clientX, e.clientY);
+          } else {
+            smoothZoomBy(Math.exp(-dy * WHEEL_ZOOM_SPEED), e.clientX, e.clientY);
           }
-          const zoomFactor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
-          zoomToPoint(scale * zoomFactor, e.clientX, e.clientY);
         },
         { passive: false },
       );
 
-      // Zoom Controls
-      btnZoomIn.addEventListener("click", () => {
-        if (cameraAnimId) {
-          cancelAnimationFrame(cameraAnimId);
-          cameraAnimId = null;
-        }
-        zoomToPoint(
-          scale * 1.25,
-          window.innerWidth / 2,
-          window.innerHeight / 2,
+      // Zoom Controls: glide around the center of the visible map area
+      function zoomAroundViewCenter(factor) {
+        const b = getVisibleViewportBounds();
+        smoothZoomBy(
+          factor,
+          b.padLeft + b.availWidth / 2,
+          b.padTop + b.availHeight / 2,
         );
-      });
-      btnZoomOut.addEventListener("click", () => {
-        if (cameraAnimId) {
-          cancelAnimationFrame(cameraAnimId);
-          cameraAnimId = null;
-        }
-        zoomToPoint(
-          scale / 1.25,
-          window.innerWidth / 2,
-          window.innerHeight / 2,
-        );
-      });
+      }
+      btnZoomIn.addEventListener("click", () => zoomAroundViewCenter(1.25));
+      btnZoomOut.addEventListener("click", () => zoomAroundViewCenter(1 / 1.25));
 
       // Keyboard Shortcuts
       window.addEventListener("keydown", (e) => {
+        if (isTransitioning) return;
         if (isVictoryModalOpen) {
           if (e.key === "Escape") closeVictoryModal();
           return;
         }
 
         if (e.key === "+" || e.key === "=") {
-          zoomToPoint(
-            scale * 1.2,
-            window.innerWidth / 2,
-            window.innerHeight / 2,
-          );
+          zoomAroundViewCenter(1.2);
         } else if (e.key === "-" || e.key === "_") {
-          zoomToPoint(
-            scale / 1.2,
-            window.innerWidth / 2,
-            window.innerHeight / 2,
-          );
+          zoomAroundViewCenter(1 / 1.2);
         } else if (e.key === "0") {
           resetZoom();
         } else if (e.key.toLowerCase() === "f") {
@@ -1763,6 +2031,7 @@
       window.addEventListener("resize", resizeCanvas);
 
       resizeCanvas();
+      goToMap(0); // first map, behind the loading overlay
     </script>
   </body>
 </html>

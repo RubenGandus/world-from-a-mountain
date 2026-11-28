@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>the world from a mountain</title>
  <link href="./output.css" rel="stylesheet">
+  <!-- Fetch the first map while the player is on this page, so the game opens fast -->
+  <link rel="prefetch" href="images/ptolemy.svg">
   <script>
     tailwind.config = {
       theme: {
@@ -24,11 +26,17 @@
     alt="Map of the world from a mountain"
     class=" w-60"
   /></a>
-  <img 
-    src="images/map_home.png" 
-    alt="Map of the world from a mountain"
-    class="mx-auto w-[90vw] md:w-[50vw]"
-  />
+  <!-- Rotating world: the full circle map, squashed like a disc seen from a mountain and
+       clipped to its lower part. Same box as the former map_home.png (1920x720, 8:3). -->
+  <div class="relative mx-auto w-[90vw] md:w-[50vw] aspect-[8/3] overflow-hidden">
+    <div class="absolute left-[1.9%] top-[-128.3%] w-[96.2%] aspect-square scale-y-70">
+      <img
+        src="images/map_home.svg"
+        alt="Map of the world from a mountain"
+        class="size-full motion-safe:animate-[spin_120s_linear_infinite]"
+      />
+    </div>
+  </div>
   <main class="flex flex-col items-center justify-center w-full my-auto mt-5">
     <h1 class="text-4xl  font-title sm:text-6xl md:text-7xl  text-text">
       the <span class="text-main">world</span><br/>  from a mountain

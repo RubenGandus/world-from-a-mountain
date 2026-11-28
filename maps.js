@@ -1,11 +1,15 @@
 /* ========================================================================
    ANCIENT MAPS ARCHIVE: 7 HISTORICAL MAPS
-   - Each map is divided into 4 quarters:
-     'TL' (Top-Left), 'TR' (Top-Right), 'BL' (Bottom-Left), 'BR' (Bottom-Right)
-   - Exactly 4 location points per map, each inside the boundaries of its quarter
-   - Unmasking reveals the map quarter by quarter!
+   - Exactly 4 location points per map, found in order
+   - Each location reveals a big area of the map around it, placed at random
+     for every game (the location is never at the area's center)
+   - 'quarter' is no longer used by the game; it is kept as a note of where
+     each location sits ('TL', 'TR', 'BL', 'BR')
    - When all 4 pins are discovered, the entire map is complete and unlocks the next map.
    - Hint object format: { city, xpos, ypos, cost }
+   - Optional width/height: the map's coordinate space. Set it for any image
+     without a fixed size (such as an SVG with width="100%"); otherwise the
+     image's own pixel size is used.
    ======================================================================== */
 
 // Vector SVG Parchment Fallbacks (Offline & Network Resilient)
@@ -69,6 +73,11 @@ const ancientMaps = [
     era: "2nd-century CE ",
     author: "Kláudios Ptolemàios",
     image: "./images/ptolemy.svg",
+    // Map coordinate space: pins are placed in this space and the image is drawn
+    // at exactly this size. The SVG itself has no fixed size, so without this
+    // its size would depend on the browser and the screen.
+    width: 274,
+    height: 150,
     unlocked: true, // Starts unlocked
     locations: [
       {
