@@ -1,9 +1,10 @@
 /* ========================================================================
    ANCIENT MAPS ARCHIVE: 7 HISTORICAL MAPS
-   - Each map is divided into 4 quarters:
-     'TL' (Top-Left), 'TR' (Top-Right), 'BL' (Bottom-Left), 'BR' (Bottom-Right)
-   - Exactly 4 location points per map, each inside the boundaries of its quarter
-   - Unmasking reveals the map quarter by quarter!
+   - Exactly 4 location points per map, found in order
+   - Each location reveals a big area of the map around it, placed at random
+     for every game (the location is never at the area's center)
+   - 'quarter' is no longer used by the game; it is kept as a note of where
+     each location sits ('TL', 'TR', 'BL', 'BR')
    - When all 4 pins are discovered, the entire map is complete and unlocks the next map.
    - Hint object format: { city, xpos, ypos, cost }
    - Optional width/height: the map's coordinate space. Set it for any image

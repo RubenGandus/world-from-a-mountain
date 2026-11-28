@@ -259,7 +259,7 @@
           class="w-full border border-accent p-3 flex flex-col gap-2 text-left text-sm leading-snug text-text/80"
         >
           <li>Find each place listed in the panel on the ancient map, one at a time.</li>
-          <li>Every place you find reveals another quarter of the map.</li>
+          <li>Every place you find reveals another area of the map: the place is somewhere inside it.</li>
           <li>A wrong guess costs 100 points: the redder the mark, the further away you are.</li>
           <li>Find all four places to unlock the next map.</li>
           <li>Drag to move around, scroll or pinch to zoom.</li>
@@ -425,24 +425,30 @@
         return assetImgCache.get(src);
       }
 
-      // War Fog Parchment Texture
-      const fogImg = new Image();
-      let isFogLoaded = false;
+      // FOG OF WAR: a repeating tile built once from an SVG.
+      // To use clouds later, point FOG_TILE_SRC at the cloud SVG and tune the values below.
+      const FOG_TILE_SRC = "images/ph_pin.svg";
+      const FOG_COLOR = "#D3AD78"; // tile background (and the fog until the tile loads)
+      const FOG_TILE_PX = 128; // tile resolution in pixels
+      const FOG_TILES_ACROSS = 14; // how many tiles fit across the map's width
+      const FOG_ICON_SIZE = 0.3; // SVG size as a share of the tile (1 = fills the tile)
+      const FOG_ICON_OPACITY = 0.18;
       let fogPattern = null;
 
+      const fogImg = new Image();
       fogImg.onload = () => {
-        isFogLoaded = true;
-        try {
-          fogPattern = ctx.createPattern(fogImg, "repeat");
-        } catch (err) {
-          console.warn("Could not create fog pattern:", err);
-        }
+        const tile = document.createElement("canvas");
+        tile.width = tile.height = FOG_TILE_PX;
+        const t = tile.getContext("2d");
+        t.fillStyle = FOG_COLOR;
+        t.fillRect(0, 0, FOG_TILE_PX, FOG_TILE_PX);
+        const size = FOG_TILE_PX * FOG_ICON_SIZE;
+        t.globalAlpha = FOG_ICON_OPACITY;
+        t.drawImage(fogImg, (FOG_TILE_PX - size) / 2, (FOG_TILE_PX - size) / 2, size, size);
+        fogPattern = ctx.createPattern(tile, "repeat");
         render();
       };
-      fogImg.onerror = () => {
-        console.warn("Could not load fog texture image: fog-texture.png");
-      };
-      fogImg.src = "fog-texture.png";
+      fogImg.src = FOG_TILE_SRC;
 
       /* ========================================================================
        FRAME LOOP & CAMERA MOTION
@@ -475,20 +481,20 @@
       let lastScaleChangeAt = 0;
       let settleTimer = null;
 
-      // QUARTER OPACITY FADE STATE
-      const FADE_DURATION = 950; // ms for smooth quarter reveal fade
-      const mapQuarterRevealTimes = {}; // { [mapIndex]: { [quarterKey]: timestamp } }
+      // AREA OPACITY FADE STATE
+      const FADE_DURATION = 950; // ms for smooth area reveal fade
+      const mapAreaRevealTimes = {}; // { [mapIndex]: { [areaKey]: timestamp } }
 
-      function recordQuarterReveal(mapIdx, quarterKey, animate = true) {
-        if (!mapQuarterRevealTimes[mapIdx]) {
-          mapQuarterRevealTimes[mapIdx] = {};
+      function recordAreaReveal(mapIdx, areaKey, animate = true) {
+        if (!mapAreaRevealTimes[mapIdx]) {
+          mapAreaRevealTimes[mapIdx] = {};
         }
-        if (typeof mapQuarterRevealTimes[mapIdx][quarterKey] === "undefined") {
-          mapQuarterRevealTimes[mapIdx][quarterKey] = animate
+        if (typeof mapAreaRevealTimes[mapIdx][areaKey] === "undefined") {
+          mapAreaRevealTimes[mapIdx][areaKey] = animate
             ? performance.now()
             : 0;
-        } else if (animate && mapQuarterRevealTimes[mapIdx][quarterKey] === 0) {
-          mapQuarterRevealTimes[mapIdx][quarterKey] = performance.now();
+        } else if (animate && mapAreaRevealTimes[mapIdx][areaKey] === 0) {
+          mapAreaRevealTimes[mapIdx][areaKey] = performance.now();
         }
       }
 
@@ -733,24 +739,21 @@
         mapCache = entry.cache;
         freeDistantMapCaches(index);
 
-        // Quarters already found show at once; the active one fades in as the overlay lifts
+        // Areas already found show at once; the active one fades in as the overlay lifts
         const seqIdx = mapSequenceIndex[currentMapIndex] || 0;
-        for (let i = 0; i < seqIdx; i++) {
-          const loc = mapData.locations[i];
-          if (loc && loc.quarter) {
-            recordQuarterReveal(currentMapIndex, loc.quarter, false);
-          }
+        for (let i = 0; i < Math.min(seqIdx, mapData.locations.length); i++) {
+          recordAreaReveal(currentMapIndex, `L${i}`, false);
         }
         if (seqIdx < mapData.locations.length) {
-          const targetLoc = mapData.locations[seqIdx];
-          if (targetLoc && targetLoc.quarter) {
-            recordQuarterReveal(currentMapIndex, targetLoc.quarter, true);
-          }
+          recordAreaReveal(currentMapIndex, `L${seqIdx}`, true);
+        } else {
+          recordAreaReveal(currentMapIndex, "ALL", false);
         }
 
-        fitToScreen();
+        // Fill the panel first: on phones its height decides where the map is centered
         updateTopHUD();
         renderMapSlots();
+        fitToScreen();
         drawFrame(performance.now()); // ready under the overlay before it fades out
         prefetchNextMap(index);
       }
@@ -772,69 +775,46 @@
       }
 
       /* ========================================================================
-       QUARTERS (QUADRANTS) GEOMETRY & UNMASKING LOGIC
+       REVEAL AREAS
+       - Each place gets one big area of the map that contains it, chosen at
+         random once per game. The place is never at the area's center (nor on
+         its edge), so the area hints where to look without giving it away.
        ======================================================================== */
-      function getQuarterRect(locOrQuarter, mapW, mapH) {
-        const qKey =
-          typeof locOrQuarter === "string"
-            ? locOrQuarter
-            : locOrQuarter.quarter || "TL";
-        const mx = mapW / 2;
-        const my = mapH / 2;
+      const AREA_SIZE = 0.5; // area width/height as a share of the map's width/height
+      const AREA_EDGE_MARGIN = 0.1; // keep the place this far inside the area's edges
+      const AREA_MIN_OFF_CENTER = 0.15; // and at least this far from the area's center
+      const revealAreas = {}; // { [mapIndex]: [{ x, y, w, h, key }, ...] }
 
-        switch (qKey.toUpperCase()) {
-          case "TL":
-            return { x: 0, y: 0, w: mx, h: my, key: "TL", name: "Top-Left" };
-          case "TR":
-            return { x: mx, y: 0, w: mx, h: my, key: "TR", name: "Top-Right" };
-          case "BL":
-            return {
-              x: 0,
-              y: my,
-              w: mx,
-              h: my,
-              key: "BL",
-              name: "Bottom-Left",
-            };
-          case "BR":
-            return {
-              x: mx,
-              y: my,
-              w: mx,
-              h: my,
-              key: "BR",
-              name: "Bottom-Right",
-            };
-          default:
-            if (locOrQuarter.xpos < mx && locOrQuarter.ypos < my)
-              return { x: 0, y: 0, w: mx, h: my, key: "TL", name: "Top-Left" };
-            if (locOrQuarter.xpos >= mx && locOrQuarter.ypos < my)
-              return {
-                x: mx,
-                y: 0,
-                w: mx,
-                h: my,
-                key: "TR",
-                name: "Top-Right",
-              };
-            if (locOrQuarter.xpos < mx && locOrQuarter.ypos >= my)
-              return {
-                x: 0,
-                y: my,
-                w: mx,
-                h: my,
-                key: "BL",
-                name: "Bottom-Left",
-              };
-            return {
-              x: mx,
-              y: my,
-              w: mx,
-              h: my,
-              key: "BR",
-              name: "Bottom-Right",
-            };
+      // The reveal area of a place on the current map (created on first use, then kept)
+      function getRevealArea(mapIdx, locIdx) {
+        if (!revealAreas[mapIdx]) revealAreas[mapIdx] = [];
+        if (revealAreas[mapIdx][locIdx]) return revealAreas[mapIdx][locIdx];
+
+        const loc = mapsArchive[mapIdx].locations[locIdx];
+        const { w: W, h: H } = getMapSize();
+        const aw = W * AREA_SIZE;
+        const ah = H * AREA_SIZE;
+        const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+        const span = 1 - 2 * AREA_EDGE_MARGIN;
+
+        let best = null;
+        let bestOff = -1;
+        for (let attempt = 0; attempt < 40; attempt++) {
+          // Random spot for the place inside the area, then keep the area on the map
+          const u = AREA_EDGE_MARGIN + Math.random() * span;
+          const v = AREA_EDGE_MARGIN + Math.random() * span;
+          const x = clamp(loc.xpos - u * aw, 0, W - aw);
+          const y = clamp(loc.ypos - v * ah, 0, H - ah);
+          // Where the place really ends up once the area is kept on the map
+          const off = Math.hypot((loc.xpos - x) / aw - 0.5, (loc.ypos - y) / ah - 0.5);
+          if (off > bestOff) {
+            best = { x, y, w: aw, h: ah, key: `L${locIdx}` };
+            bestOff = off;
+          }
+          if (off >= AREA_MIN_OFF_CENTER) break;
         }
+        revealAreas[mapIdx][locIdx] = best;
+        return best;
       }
 
       function getCurrentTargetLocation() {
@@ -857,62 +837,22 @@
         return seqIdx >= current.locations.length;
       }
 
-      // Returns array of currently unmasked quarters [{ x, y, w, h, key, isTarget }]
-      function getRevealedQuarters() {
+      // Areas currently visible: one per found place plus the one being searched.
+      // Once every place is found, the whole map ("ALL") is added on top.
+      function getRevealedAreas() {
         const currentMap = mapsArchive[currentMapIndex];
         if (!currentMap || !currentMap.locations || !isImageLoaded) return [];
 
         const seqIdx = mapSequenceIndex[currentMapIndex] || 0;
-        const { w: W, h: H } = getMapSize();
-
-        // If all 4 locations discovered, all 4 quarters are unmasked
-        if (seqIdx >= currentMap.locations.length) {
-          return [
-            { x: 0, y: 0, w: W / 2, h: H / 2, key: "TL", name: "Top-Left" },
-            {
-              x: W / 2,
-              y: 0,
-              w: W / 2,
-              h: H / 2,
-              key: "TR",
-              name: "Top-Right",
-            },
-            {
-              x: 0,
-              y: H / 2,
-              w: W / 2,
-              h: H / 2,
-              key: "BL",
-              name: "Bottom-Left",
-            },
-            {
-              x: W / 2,
-              y: H / 2,
-              w: W / 2,
-              h: H / 2,
-              key: "BR",
-              name: "Bottom-Right",
-            },
-          ];
-        }
-
-        // Reveal quarters corresponding to found locations and current active target
+        const total = currentMap.locations.length;
         const revealed = [];
-        const seen = new Set();
-        const count = Math.min(seqIdx + 1, currentMap.locations.length);
-
-        for (let i = 0; i < count; i++) {
-          const loc = currentMap.locations[i];
-          const qRect = getQuarterRect(loc, W, H);
-          if (!seen.has(qRect.key)) {
-            seen.add(qRect.key);
-            revealed.push({
-              ...qRect,
-              isTarget: i === seqIdx,
-            });
-          }
+        for (let i = 0; i < Math.min(seqIdx + 1, total); i++) {
+          revealed.push({ ...getRevealArea(currentMapIndex, i), isTarget: i === seqIdx });
         }
-
+        if (seqIdx >= total) {
+          const { w: W, h: H } = getMapSize();
+          revealed.push({ x: 0, y: 0, w: W, h: H, key: "ALL" });
+        }
         return revealed;
       }
 
@@ -1035,7 +975,7 @@
 
           circle.setAttribute(
             "title",
-            `${map.era} — ${map.title} (${isCompleted ? "Completed ✓ (All 4 Quarters Revealed)" : isUnlocked ? (isCurrent ? "Current" : "Unlocked - Click to switch") : "Locked"})`,
+            `${map.era} — ${map.title} (${isCompleted ? "Completed ✓ (Map revealed)" : isUnlocked ? (isCurrent ? "Current" : "Unlocked - Click to switch") : "Locked"})`,
           );
           circle.setAttribute("aria-label", `${map.era}: ${map.title}`);
 
@@ -1209,9 +1149,9 @@
       /* ========================================================================
        MAIN CANVAS DRAW (called once per frame by frame(), or directly on resize)
        - Draws war fog over unrevealed map area
-       - Fades in newly revealed quarters with smooth opacity transition
+       - Fades in newly revealed areas with smooth opacity transition
        - When all 4 pins discovered: reveal all map
-       - Returns true while a quarter is still fading in
+       - Returns true while an area is still fading in
        ======================================================================== */
       function drawFrame(now) {
         const dpr = window.devicePixelRatio || 1;
@@ -1248,73 +1188,72 @@
           const isZooming = now - lastScaleChangeAt < ZOOM_SETTLE_MS;
           const mapSource = isZooming && mapCache ? mapCache : mapImg;
 
-          // 1. DRAW WAR FOG PARCHMENT TEXTURE ACROSS ENTIRE MAP BOUNDARY [0, 0, W, H]
-          if (isFogLoaded && fogImg.complete && !fogPattern) {
-            try {
-              fogPattern = ctx.createPattern(fogImg, "repeat");
-            } catch (_) {}
+          // 1. DRAW THE FOG OF WAR ACROSS THE WHOLE MAP [0, 0, W, H]
+          if (fogPattern) {
+            // Size one tile in map units so the pattern moves and zooms with the map
+            const tileSize = W / FOG_TILES_ACROSS;
+            fogPattern.setTransform(new DOMMatrix().scale(tileSize / FOG_TILE_PX));
+            ctx.fillStyle = fogPattern;
+          } else {
+            ctx.fillStyle = FOG_COLOR; // until the fog tile has loaded
           }
-          ctx.fillStyle = fogPattern || "#D3AD78";
           ctx.fillRect(0, 0, W, H);
 
-          const revealedQuarters = getRevealedQuarters();
-          const revealedKeys = new Set(revealedQuarters.map((q) => q.key));
+          const revealedAreas = getRevealedAreas();
 
-          // 2. DRAW "TERRA INCOGNITA" WATERMARK ON UNREVEALED QUARTERS
+          // 2. DRAW "TERRA INCOGNITA" WATERMARKS WHERE THE MAP IS STILL HIDDEN
           if (!fullyDiscovered) {
-            const allQuarterRects = [
-              { key: "TL", x: 0, y: 0, w: mx, h: my },
-              { key: "TR", x: mx, y: 0, w: mx, h: my },
-              { key: "BL", x: 0, y: my, w: mx, h: my },
-              { key: "BR", x: mx, y: my, w: mx, h: my },
-            ];
-
+            const isRevealed = (x, y) =>
+              revealedAreas.some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
             ctx.font = `italic 700 ${Math.max(13, 20 / scale)}px "Palatino Linotype", Georgia, serif`;
             ctx.fillStyle = "rgba(212, 175, 55, 0.16)";
             ctx.textAlign = "center";
             ctx.textBaseline = "middle";
-            allQuarterRects.forEach((q) => {
-              if (!revealedKeys.has(q.key)) {
-                ctx.fillText("TERRA INCOGNITA", q.x + q.w / 2, q.y + q.h / 2);
-              }
+            [
+              [mx / 2, my / 2],
+              [mx * 1.5, my / 2],
+              [mx / 2, my * 1.5],
+              [mx * 1.5, my * 1.5],
+            ].forEach(([x, y]) => {
+              if (!isRevealed(x, y)) ctx.fillText("TERRA INCOGNITA", x, y);
             });
           }
 
-          // 3. DRAW REVEALED QUARTERS WITH OPACITY FADE
-          // Fully revealed quarters share one clip and one draw of the map;
-          // only quarters still fading in are drawn on their own.
+          // 3. DRAW REVEALED AREAS WITH OPACITY FADE
+          // Fully revealed areas share one clip and one draw of the map;
+          // only areas still fading in are drawn on their own.
           const steady = [];
           const fadingIn = [];
-          revealedQuarters.forEach((q) => {
+          revealedAreas.forEach((area) => {
             const revealTime =
-              (mapQuarterRevealTimes[currentMapIndex] &&
-                mapQuarterRevealTimes[currentMapIndex][q.key]) ||
+              (mapAreaRevealTimes[currentMapIndex] &&
+                mapAreaRevealTimes[currentMapIndex][area.key]) ||
               0;
             const elapsed = now - revealTime;
             if (revealTime > 0 && elapsed < FADE_DURATION) {
               const progress = Math.max(0, elapsed / FADE_DURATION);
-              fadingIn.push({ q, alpha: Math.sin((progress * Math.PI) / 2) }); // ease-out fade
+              fadingIn.push({ area, alpha: Math.sin((progress * Math.PI) / 2) }); // ease-out fade
               needsNextFrame = true;
             } else {
-              steady.push(q);
+              steady.push(area);
             }
           });
 
-          if (steady.length === 4) {
+          if (steady.some((area) => area.key === "ALL")) {
             ctx.drawImage(mapSource, 0, 0, W, H); // whole map: no clip needed
           } else if (steady.length > 0) {
             ctx.save();
             ctx.beginPath();
-            steady.forEach((q) => ctx.rect(q.x, q.y, q.w, q.h));
+            steady.forEach((area) => ctx.rect(area.x, area.y, area.w, area.h)); // union of areas
             ctx.clip();
             ctx.drawImage(mapSource, 0, 0, W, H);
             ctx.restore();
           }
 
-          fadingIn.forEach(({ q, alpha }) => {
+          fadingIn.forEach(({ area, alpha }) => {
             ctx.save();
             ctx.beginPath();
-            ctx.rect(q.x, q.y, q.w, q.h);
+            ctx.rect(area.x, area.y, area.w, area.h);
             ctx.clip();
             ctx.globalAlpha = alpha;
             ctx.drawImage(mapSource, 0, 0, W, H);
@@ -1571,10 +1510,9 @@
           return;
         }
 
-        // If map is not fully discovered, player must click inside the unmasked quarters!
+        // If map is not fully discovered, player must click inside a revealed area
         if (!isMapFullyDiscovered()) {
-          const revealedQuarters = getRevealedQuarters();
-          const isInsideRevealed = revealedQuarters.some(
+          const isInsideRevealed = getRevealedAreas().some(
             (q) =>
               worldX >= q.x &&
               worldX <= q.x + q.w &&
@@ -1583,7 +1521,7 @@
           );
           if (!isInsideRevealed) {
             showToast(
-              "Uncharted territory! Search within the revealed quarter of the map.",
+              "Uncharted territory! Search within the revealed area of the map.",
               false,
             );
             return;
@@ -1627,25 +1565,25 @@
           const isSequenceComplete = nextSeqIdx >= targetObj.total;
 
           if (!isSequenceComplete) {
-            // Intermediate location found! Reveal next quarter with opacity fade
+            // Intermediate location found! Reveal the next place's area with opacity fade
             const nextLoc = currentMap.locations[nextSeqIdx];
-            recordQuarterReveal(currentMapIndex, nextLoc.quarter, true);
+            recordAreaReveal(currentMapIndex, `L${nextSeqIdx}`, true);
             showToast(
-              `★ ${targetLoc.name} found! (+${awardedPoints} pts). New quarter revealed: ${nextLoc.name} (${nextSeqIdx + 1}/4)`,
+              `★ ${targetLoc.name} found! (+${awardedPoints} pts). New area revealed: ${nextLoc.name} (${nextSeqIdx + 1}/4)`,
               true,
             );
             updateTopHUD();
 
-            // Smoothly dezoom from the map to view the newly revealed quarter in full context
+            // Smoothly dezoom from the map to view the newly revealed area in full context
             dezoomToOverview(950);
           } else {
-            // FINAL (4TH) PIN DISCOVERED: UNLOCK NEW MAP & REVEAL ALL MAP & SHOW VICTORY MODAL
-            recordQuarterReveal(currentMapIndex, targetLoc.quarter, false);
+            // FINAL (4TH) PIN DISCOVERED: UNLOCK NEW MAP & FADE IN THE WHOLE MAP & SHOW VICTORY MODAL
+            recordAreaReveal(currentMapIndex, "ALL", true);
             dezoomToOverview(950);
             triggerMapVictory(targetLoc, awardedPoints, dist);
           }
         } else {
-          // WRONG GUESS (within revealed quarter)
+          // WRONG GUESS (within a revealed area)
           handleWrongGuess(worldX, worldY, dist);
         }
 
@@ -1812,8 +1750,8 @@
 
       // Overview framing.
       // Desktop: the whole map, centered in the visible area.
-      // Mobile: MOBILE_ZOOM_MULTIPLIER times closer, centered on the quarter being
-      // searched (the first quarter at the start); the whole map once it is complete.
+      // Mobile: MOBILE_ZOOM_MULTIPLIER times closer, centered on the area being
+      // searched (the first place's area at the start); the whole map once it is complete.
       const MOBILE_ZOOM_MULTIPLIER = 2;
 
       function getOverviewTransform() {
@@ -1835,7 +1773,7 @@
         let focusY = mapH / 2;
         const target = getCurrentTargetLocation();
         if (!isDesktop && target) {
-          const q = getQuarterRect(target.loc, mapW, mapH);
+          const q = getRevealArea(currentMapIndex, target.index);
           focusX = q.x + q.w / 2;
           focusY = q.y + q.h / 2;
         }
