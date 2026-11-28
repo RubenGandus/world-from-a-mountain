@@ -1,0 +1,17 @@
+@import "tailwindcss";
+
+@theme {
+  --color-light: #f3eee7;
+  --color-dark: #e8d4b8;
+  --color-accent: #ae1212;
+  --color-secondary: #297396;
+  --color-text: #000000;
+  --color-darker: #D3AD78;
+  --font-title: "Amagro", serif;
+}
+
+@font-face {
+  font-family: Amagro;
+  font-style: normal;
+  src: url("/assets/amagro.woff2") format("woff2");
+}

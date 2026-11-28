@@ -1,0 +1,1768 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>the world from a mountain</title>
+    <link href="./output.css" rel="stylesheet" />
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: {
+              serif: [
+                "Palatino Linotype",
+                "Book Antiqua",
+                "Palatino",
+                "Georgia",
+                "serif",
+              ],
+            },
+          },
+        },
+      };
+    </script>
+    <!-- Ancient Maps Archive Dataset -->
+    <script src="maps.js"></script>
+  </head>
+  <body
+    class="w-full h-full overflow-hidden bg-darker font-serif select-none touch-none overscroll-none antialiased"
+  >
+    <!-- TOP NAVBAR: Back button + 7-map timeline -->
+    <header
+      id="topNavbar"
+      class="fixed top-0 left-0 right-0 z-40 h-12 md:h-13 bg-dark border-b border-accent flex items-center justify-between gap-4 px-4 md:px-5"
+    >
+      <a
+        href="index.html"
+        title="Back to Home"
+        class="inline-flex items-center gap-1.5 shrink-0 text-xs font-title text-text"
+      >
+        <img src="images/map_home.svg" alt="Back Icon" class="w-4 h-4" />
+        <span class="hidden sm:inline">Home</span>
+      </a>
+
+      <!-- 7 Circular Divs linked to the 7 Maps (Timeline) -->
+      <nav
+        aria-label="Maps Timeline"
+        class="relative flex-1 max-w-[34rem] mx-auto flex items-center justify-between before:content-[''] before:absolute before:left-1.5 before:right-1.5 before:top-1/2 before:h-px before:bg-accent/35 before:-translate-y-1/2 before:z-0 [&>*]:relative [&>*]:z-10"
+        id="mapSlotsContainer"
+      >
+        <!-- 7 circular slots populated dynamically by JavaScript -->
+      </nav>
+    </header>
+
+    <!-- LEFT PANEL (DESKTOP) / BOTTOM PANEL (MOBILE): Points, Hint, Map Name, Sequential Places, Hide -->
+    <aside
+      id="hudPanel"
+      aria-label="Expedition Panel"
+      class="fixed left-0 right-0 bottom-0 w-full z-30 flex flex-col px-3.5 py-2.5 max-h-[44vh] justify-between overflow-y-auto bg-dark border-t border-accent text-text transition-[transform,opacity] duration-200 ease-out md:top-13 md:right-auto md:bottom-0 md:w-76 md:max-h-none md:border-t-0 md:border-r md:p-5 md:gap-4"
+    >
+      <div class="flex flex-col gap-5">
+        <button
+          id="btnHidePanel"
+          type="button"
+          class="inline-flex items-center justify-center gap-1 cursor-pointer border border-accent font-title transition-[opacity,transform] duration-150 active:scale-[0.97] px-2 py-0.5 text-[11px] bg-transparent text-text md:px-2.5 md:py-1 md:text-xs"
+          title="Hide panel"
+        >
+          Hide
+        </button>
+        <div class="flex items-center justify-between gap-2">
+          <div
+            id="scorePill"
+            class="flex items-baseline gap-1 font-title text-sm md:text-4xl"
+            title="Current Score"
+          >
+            <span id="scoreDisplay">300</span>
+            <span class="text-text/40">pts</span>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-1 border-t border-accent pt-1 md:pt-3">
+          <div
+            class="flex items-center justify-between gap-2 text-[11px] md:text-xs uppercase tracking-wider text-text/55"
+          >
+            <span>Places to Find</span> <span id="targetStepBadge">1/4</span>
+          </div>
+          <div id="placesList" class="flex flex-col gap-1 md:gap-2">
+            <!-- Populated dynamically: found places with strikethrough, current target below -->
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-0.5 place-self-end">
+        <span
+          class="flex items-center justify-between gap-2 text-[11px] md:text-xs uppercase tracking-wider text-text/55"
+        >
+          <span>Current Map</span>
+        </span>
+        <p
+          id="bottomMapName"
+          class="font-title text-accent text-sm leading-tight md:text-2xl"
+        ></p>
+        <p
+          id="mapEra"
+          class="font-title text-text text-sm leading-tight md:text-md"
+        ></p>
+      </div>
+
+      <!--       <div id="scoreHintContainer" class="flex flex-col">
+        <button
+          id="btnHint"
+          type="button"
+          class="inline-flex items-center justify-center gap-1 cursor-pointer border border-accent font-title transition-[opacity,transform] duration-150 active:scale-[0.97] w-full px-2.5 py-1 text-xs bg-accent text-light md:px-3 md:py-2 md:text-sm"
+          title="Reveal 1 hint on this map (-150 pts)"
+        >
+          <span id="btnHintLabel">Hint (-150)</span>
+        </button>
+      </div> -->
+    </aside>
+
+    <!-- SHOW PANEL BUTTON (VISIBLE WHEN PANEL IS HIDDEN) -->
+    <button
+      id="btnShowPanel"
+      type="button"
+      class="hidden fixed left-3 bottom-3 z-30 items-center justify-center gap-1 cursor-pointer border border-accent font-title transition-[opacity,transform] duration-150 active:scale-[0.97] px-3 py-1.5 text-xs bg-dark text-accent md:top-[4.1rem] md:left-4 md:bottom-auto md:px-3.5 md:py-2 md:text-sm"
+      title="Show expedition panel"
+    >
+      Show Panel
+    </button>
+
+    <!-- Canvas Container -->
+    <div
+      id="canvas-container"
+      class="absolute inset-0 w-full h-full overflow-hidden"
+    >
+      <canvas
+        id="viewport"
+        class="block w-full h-full cursor-crosshair touch-none"
+      ></canvas>
+    </div>
+
+    <!-- WRONG GUESS / PROGRESS TOAST FEEDBACK -->
+    <div
+      class="absolute top-[3.65rem] md:top-[4.1rem] left-1/2 -translate-x-1/2 z-40 bg-[#2d0e0e]/95 border border-red-500 text-red-200 px-3 sm:px-4 py-1 sm:py-1.5 rounded-xl text-xs sm:text-sm font-bold shadow-lg shadow-red-950/50 flex items-center gap-1.5 sm:gap-2 pointer-events-none transition-opacity duration-150 opacity-0 max-w-[90vw] text-center"
+      id="wrongToast"
+    >
+      <span class="text-base sm:text-lg">&times;</span>
+      <span id="wrongToastMsg">Wrong location! (-100 pts)</span>
+    </div>
+
+    <!-- ZOOM IN AND ZOOM OUT CONTROLS -->
+    <div
+      id="zoomControls"
+      class="fixed top-[3.65rem] right-3 z-20 flex flex-col items-center gap-1.5 md:top-auto md:bottom-6 md:right-6 md:gap-2"
+    >
+      <button
+        class="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-full text-light font-title bg-secondary cursor-pointer"
+        id="btnZoomIn"
+        title="Zoom In (+)"
+        aria-label="Zoom In"
+      >
+        &plus;
+      </button>
+      <button
+        class="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-full text-light font-title bg-secondary cursor-pointer"
+        id="btnZoomOut"
+        title="Zoom Out (&minus;)"
+        aria-label="Zoom Out"
+      >
+        &minus;
+      </button>
+    </div>
+
+    <!-- VICTORY MODAL & BACKDROP OVERLAY (CENTER OF MAP, BLOCKS ALL MAP INTERACTIONS) -->
+    <!--   <div id="victoryOverlay" class="fixed inset-0 z-50 flex items-center justify-center p-4"> -->
+    <div
+      id="victoryCard"
+      class="absolute bottom-10 z-50 text-text left-1/2 -translate-x-1/2 bg-dark p-5 flex flex-col items-center text-center gap-3 sm:gap-4 transition-transform duration-300 opacity-0 pointer-events-none"
+    >
+      <!-- Titles -->
+
+      <!-- Lore / Annals of Discovery -->
+      <p class="text-xs sm:text-sm font-title text-text">Map conquered!</p>
+
+      <!-- Unlocked Map Banner -->
+      <div
+        id="victoryUnlockedBanner"
+        class="w-full bg-text/10 border border-accent p-3"
+      >
+        <p class="text-xs sm:text-sm text-text/80">New map unlocked:</p>
+        <div
+          class="text-xl sm:text-2xl font-title text-accent"
+          id="victoryUnlockedName"
+        >
+          Fra Mauro Mappa Mundi (1450 AD)
+        </div>
+
+        <div class="text-sm text-secondary" id="victoryAwardedPts">
+          +1,000 pts
+        </div>
+      </div>
+
+      <!-- Action Buttons -->
+      <div
+        class="flex flex-col-reverse sm:flex-row items-center justify-center gap-2 sm:gap-3 w-full mt-1"
+      >
+        <button
+          id="btnVictoryTravel"
+          class="inline-flex items-center justify-center px-5 text-lg py-2 bg-accent text-white uppercase"
+        >
+          Next Map &rarr;
+        </button>
+      </div>
+    </div>
+    <!--   </div> -->
+
+    <!-- Live Coordinate Inspector Tooltip (Can be toggled with key 'I') -->
+    <div
+      class="hidden absolute top-[3.65rem] left-3 md:top-auto md:bottom-6 md:left-auto md:right-20 bg-[#120f0b]/95 border border-[#d4af37] px-3.5 py-2 rounded-xl font-mono text-xs text-[#f7df94] z-30 shadow-2xl"
+      id="inspectorPanel"
+    >
+      <span id="coordsDisplay">X: 0, Y: 0</span>
+      <span id="copiedNotice" class="text-emerald-400 font-bold ml-2"></span>
+    </div>
+
+    <script>
+      /* ========================================================================
+       CONSTANTS & CONFIGURATION
+       ======================================================================== */
+      const ACCEPTANCE_RADIUS = 20; // Radius threshold in map pixels
+      const WRONG_PENALTY = 100; // Penalty subtracted for wrong clicks
+      const HINT_DEFAULT_COST = 150; // Points spent to unlock 1 hint per map
+
+      // Reference to dataset loaded from maps.js, ordered by display index
+      const rawMapsArchive =
+        typeof ancientMaps !== "undefined" ? ancientMaps : window.ancientMaps;
+      const mapsArchive = [...rawMapsArchive].sort(
+        (a, b) => (a.index ?? 0) - (b.index ?? 0),
+      );
+
+      // CANVAS & ENGINE STATE
+      const canvas = document.getElementById("viewport");
+      const ctx = canvas.getContext("2d");
+
+      // UI Elements
+      const topNavbar = document.getElementById("topNavbar");
+      const hudPanel = document.getElementById("hudPanel");
+      const btnHidePanel = document.getElementById("btnHidePanel");
+      const btnShowPanel = document.getElementById("btnShowPanel");
+      const placesList = document.getElementById("placesList");
+      const targetStepBadge = document.getElementById("targetStepBadge");
+      const scoreDisplay = document.getElementById("scoreDisplay");
+      /*       const btnHint = document.getElementById("btnHint");
+      const btnHintLabel = document.getElementById("btnHintLabel"); */
+      const mapSlotsContainer = document.getElementById("mapSlotsContainer");
+      const bottomMapName = document.getElementById("bottomMapName");
+      const mapEra = document.getElementById("mapEra");
+      const wrongToast = document.getElementById("wrongToast");
+      const wrongToastMsg = document.getElementById("wrongToastMsg");
+      const btnZoomIn = document.getElementById("btnZoomIn");
+      const btnZoomOut = document.getElementById("btnZoomOut");
+      const inspectorPanel = document.getElementById("inspectorPanel");
+      const coordsDisplay = document.getElementById("coordsDisplay");
+      const copiedNotice = document.getElementById("copiedNotice");
+      let isHudHidden = false;
+
+      // Victory Modal Elements
+      /*     const victoryOverlay = document.getElementById('victoryOverlay'); */
+      const victoryCard = document.getElementById("victoryCard");
+      const victoryMapTitle = document.getElementById("victoryMapTitle");
+      const victoryEra = document.getElementById("victoryEra");
+      const victoryUnlockedBanner = document.getElementById(
+        "victoryUnlockedBanner",
+      );
+      const victoryUnlockedName = document.getElementById(
+        "victoryUnlockedName",
+      );
+      const victoryAwardedPts = document.getElementById("victoryAwardedPts");
+      /* const btnVictoryStay = document.getElementById('btnVictoryStay'); */
+      const btnVictoryTravel = document.getElementById("btnVictoryTravel");
+
+      // Pan & Zoom State
+      let scale = 1;
+      let panX = 0;
+      let panY = 0;
+      const MIN_SCALE = 0.05;
+      const MAX_SCALE = 35;
+
+      // Pointer Interaction State
+      const activePointers = new Map();
+      let isDragging = false;
+      let pointerDownPos = { x: 0, y: 0 };
+      let dragStartX = 0;
+      let dragStartY = 0;
+      let pinchStartDist = 0;
+      let pinchStartScale = 1;
+      let pinchCenter = { x: 0, y: 0 };
+
+      // Game State
+      let currentMapIndex = 0;
+      let totalScore = 300; // Starting points
+      let newlyUnlockedMapId = null;
+      let inspectorMode = false;
+      let hoverCoords = { x: 0, y: 0 };
+      let isVictoryModalOpen = false; // Blocks all map interaction while open
+
+      // SEQUENCE TRACKING PER MAP (4 Locations per Map, preserved across switches)
+      const mapSequenceIndex = {};
+      const mapCompletedMarkers = {};
+      const usedHintsForMap = new Set();
+
+      // Active Markers for Current Map View
+      let completedMarkers = []; // [{ x, y, name, score }]
+      let wrongMarks = []; // [{ x, y, dist }]
+
+      // Map Image
+      const mapImg = new Image();
+      let isImageLoaded = false;
+
+      // Per-location asset image cache
+      const assetImgCache = new Map();
+      function getAssetImage(src) {
+        if (!assetImgCache.has(src)) {
+          const img = new Image();
+          img.src = src;
+          assetImgCache.set(src, img);
+        }
+        return assetImgCache.get(src);
+      }
+      // Pre-warm both placeholder assets
+      getAssetImage("images/babylon.svg");
+      getAssetImage("images/map_home.svg");
+
+      // War Fog Parchment Texture
+      const fogImg = new Image();
+      let isFogLoaded = false;
+      let fogPattern = null;
+
+      fogImg.onload = () => {
+        isFogLoaded = true;
+        try {
+          fogPattern = ctx.createPattern(fogImg, "repeat");
+        } catch (err) {
+          console.warn("Could not create fog pattern:", err);
+        }
+        render();
+      };
+      fogImg.onerror = () => {
+        console.warn("Could not load fog texture image: fog-texture.png");
+      };
+      fogImg.src = "fog-texture.png";
+
+      // CAMERA ANIMATION & DEZOOM STATE
+      let cameraAnimId = null;
+
+      // QUARTER OPACITY FADE STATE
+      const FADE_DURATION = 950; // ms for smooth quarter reveal fade
+      const mapQuarterRevealTimes = {}; // { [mapIndex]: { [quarterKey]: timestamp } }
+
+      function recordQuarterReveal(mapIdx, quarterKey, animate = true) {
+        if (!mapQuarterRevealTimes[mapIdx]) {
+          mapQuarterRevealTimes[mapIdx] = {};
+        }
+        if (typeof mapQuarterRevealTimes[mapIdx][quarterKey] === "undefined") {
+          mapQuarterRevealTimes[mapIdx][quarterKey] = animate
+            ? performance.now()
+            : 0;
+        } else if (animate && mapQuarterRevealTimes[mapIdx][quarterKey] === 0) {
+          mapQuarterRevealTimes[mapIdx][quarterKey] = performance.now();
+        }
+      }
+
+      // Event Listeners for Panel Hide/Show, Hint & Victory Modal
+      function setHudHidden(hidden) {
+        isHudHidden = hidden;
+        if (hudPanel) {
+          hudPanel.classList.toggle("translate-y-[105%]", hidden);
+          hudPanel.classList.toggle("md:translate-y-0", hidden);
+          hudPanel.classList.toggle("md:-translate-x-[105%]", hidden);
+          hudPanel.classList.toggle("opacity-0", hidden);
+          hudPanel.classList.toggle("pointer-events-none", hidden);
+          hudPanel.setAttribute("aria-hidden", hidden ? "true" : "false");
+        }
+        if (btnShowPanel) {
+          btnShowPanel.classList.toggle("hidden", !hidden);
+          btnShowPanel.classList.toggle("inline-flex", hidden);
+        }
+      }
+
+      if (btnHidePanel) {
+        btnHidePanel.addEventListener("click", () => setHudHidden(true));
+      }
+      if (btnShowPanel) {
+        btnShowPanel.addEventListener("click", () => setHudHidden(false));
+      }
+
+      /*       btnHint.addEventListener("click", useHint); */
+      /* const btnVictoryStay = document.getElementById('btnVictoryStay'); */
+      /*       btnVictoryTravel.addEventListener("click", () => {
+        closeVictoryModal();
+        if (newlyUnlockedMapId) {
+          const targetIdx = mapsArchive.findIndex(
+            (m) => m.id === newlyUnlockedMapId,
+          );
+          if (targetIdx !== -1) {
+            loadMap(targetIdx);
+          }
+        }
+      }); */
+
+      // Load First Map
+      loadMap(0);
+
+      function loadMap(index) {
+        currentMapIndex = index;
+        closeVictoryModal();
+
+        if (cameraAnimId) {
+          cancelAnimationFrame(cameraAnimId);
+          cameraAnimId = null;
+        }
+
+        // Retrieve sequence state and completed markers for this map
+        if (typeof mapSequenceIndex[currentMapIndex] === "undefined") {
+          mapSequenceIndex[currentMapIndex] = 0;
+        }
+        if (!mapCompletedMarkers[currentMapIndex]) {
+          mapCompletedMarkers[currentMapIndex] = [];
+        }
+
+        completedMarkers = [...mapCompletedMarkers[currentMapIndex]];
+        wrongMarks = [];
+        newlyUnlockedMapId = null;
+
+        wrongToast.classList.remove("opacity-100");
+        wrongToast.classList.add("opacity-0");
+
+        const mapData = mapsArchive[currentMapIndex];
+        isImageLoaded = false;
+
+        updateTopHUD();
+        renderMapSlots();
+
+        mapImg.onload = () => {
+          isImageLoaded = true;
+          // Start with less zoomed map in overview mode
+          fitToScreen();
+          updateTopHUD();
+          renderMapSlots();
+
+          // Initialize quarter reveal records for this map
+          const seqIdx = mapSequenceIndex[currentMapIndex] || 0;
+          for (let i = 0; i < seqIdx; i++) {
+            const loc = mapData.locations[i];
+            if (loc && loc.quarter) {
+              recordQuarterReveal(currentMapIndex, loc.quarter, false);
+            }
+          }
+
+          // Active target quarter fades in smoothly
+          if (seqIdx < mapData.locations.length) {
+            const targetLoc = mapData.locations[seqIdx];
+            if (targetLoc && targetLoc.quarter) {
+              recordQuarterReveal(currentMapIndex, targetLoc.quarter, true);
+            }
+          }
+
+          render();
+        };
+
+        mapImg.onerror = () => {
+          if (mapImg.src !== mapData.fallbackSvg) {
+            mapImg.src = mapData.fallbackSvg;
+          }
+        };
+
+        mapImg.src = mapData.image;
+      }
+
+      /* ========================================================================
+       QUARTERS (QUADRANTS) GEOMETRY & UNMASKING LOGIC
+       ======================================================================== */
+      function getQuarterRect(locOrQuarter, mapW, mapH) {
+        const qKey =
+          typeof locOrQuarter === "string"
+            ? locOrQuarter
+            : locOrQuarter.quarter || "TL";
+        const mx = mapW / 2;
+        const my = mapH / 2;
+
+        switch (qKey.toUpperCase()) {
+          case "TL":
+            return { x: 0, y: 0, w: mx, h: my, key: "TL", name: "Top-Left" };
+          case "TR":
+            return { x: mx, y: 0, w: mx, h: my, key: "TR", name: "Top-Right" };
+          case "BL":
+            return {
+              x: 0,
+              y: my,
+              w: mx,
+              h: my,
+              key: "BL",
+              name: "Bottom-Left",
+            };
+          case "BR":
+            return {
+              x: mx,
+              y: my,
+              w: mx,
+              h: my,
+              key: "BR",
+              name: "Bottom-Right",
+            };
+          default:
+            if (locOrQuarter.xpos < mx && locOrQuarter.ypos < my)
+              return { x: 0, y: 0, w: mx, h: my, key: "TL", name: "Top-Left" };
+            if (locOrQuarter.xpos >= mx && locOrQuarter.ypos < my)
+              return {
+                x: mx,
+                y: 0,
+                w: mx,
+                h: my,
+                key: "TR",
+                name: "Top-Right",
+              };
+            if (locOrQuarter.xpos < mx && locOrQuarter.ypos >= my)
+              return {
+                x: 0,
+                y: my,
+                w: mx,
+                h: my,
+                key: "BL",
+                name: "Bottom-Left",
+              };
+            return {
+              x: mx,
+              y: my,
+              w: mx,
+              h: my,
+              key: "BR",
+              name: "Bottom-Right",
+            };
+        }
+      }
+
+      function getCurrentTargetLocation() {
+        const current = mapsArchive[currentMapIndex];
+        const seqIdx = mapSequenceIndex[currentMapIndex] || 0;
+        if (seqIdx < current.locations.length) {
+          return {
+            loc: current.locations[seqIdx],
+            index: seqIdx,
+            total: current.locations.length,
+          };
+        }
+        return null; // All 4 locations in sequence found on this map
+      }
+
+      function isMapFullyDiscovered() {
+        const current = mapsArchive[currentMapIndex];
+        if (!current || !current.locations) return true;
+        const seqIdx = mapSequenceIndex[currentMapIndex] || 0;
+        return seqIdx >= current.locations.length;
+      }
+
+      // Returns array of currently unmasked quarters [{ x, y, w, h, key, isTarget }]
+      function getRevealedQuarters() {
+        const currentMap = mapsArchive[currentMapIndex];
+        if (!currentMap || !currentMap.locations || !isImageLoaded) return [];
+
+        const seqIdx = mapSequenceIndex[currentMapIndex] || 0;
+        const W = mapImg.width;
+        const H = mapImg.height;
+
+        // If all 4 locations discovered, all 4 quarters are unmasked
+        if (seqIdx >= currentMap.locations.length) {
+          return [
+            { x: 0, y: 0, w: W / 2, h: H / 2, key: "TL", name: "Top-Left" },
+            {
+              x: W / 2,
+              y: 0,
+              w: W / 2,
+              h: H / 2,
+              key: "TR",
+              name: "Top-Right",
+            },
+            {
+              x: 0,
+              y: H / 2,
+              w: W / 2,
+              h: H / 2,
+              key: "BL",
+              name: "Bottom-Left",
+            },
+            {
+              x: W / 2,
+              y: H / 2,
+              w: W / 2,
+              h: H / 2,
+              key: "BR",
+              name: "Bottom-Right",
+            },
+          ];
+        }
+
+        // Reveal quarters corresponding to found locations and current active target
+        const revealed = [];
+        const seen = new Set();
+        const count = Math.min(seqIdx + 1, currentMap.locations.length);
+
+        for (let i = 0; i < count; i++) {
+          const loc = currentMap.locations[i];
+          const qRect = getQuarterRect(loc, W, H);
+          if (!seen.has(qRect.key)) {
+            seen.add(qRect.key);
+            revealed.push({
+              ...qRect,
+              isTarget: i === seqIdx,
+            });
+          }
+        }
+
+        return revealed;
+      }
+
+      function updateTopHUD() {
+        const targetObj = getCurrentTargetLocation();
+        const currentMap = mapsArchive[currentMapIndex];
+        const seqIdx = mapSequenceIndex[currentMapIndex] || 0;
+
+        if (targetStepBadge) {
+          targetStepBadge.textContent = targetObj
+            ? `${targetObj.index + 1}/${targetObj.total}`
+            : "4/4 ✓";
+        }
+
+        // Render places sequentially: found places with strikethrough, then current target below
+        if (placesList && currentMap && currentMap.locations) {
+          placesList.innerHTML = "";
+          const visibleCount = Math.min(
+            seqIdx + 1,
+            currentMap.locations.length,
+          );
+
+          for (let i = 0; i < visibleCount; i++) {
+            const loc = currentMap.locations[i];
+            const isFound = i < seqIdx;
+            const item = document.createElement("div");
+            item.className = `flex items-start gap-1.5 text-xs leading-snug md:text-[0.95rem] ${
+              isFound
+                ? "line-through text-text/45"
+                : "text-accent font-title font-bold"
+            }`;
+
+            const numSpan = document.createElement("span");
+            numSpan.textContent = isFound ? "✓" : `${i + 1}.`;
+
+            const nameSpan = document.createElement("span");
+            nameSpan.textContent = loc.name;
+
+            item.appendChild(numSpan);
+            item.appendChild(nameSpan);
+            placesList.appendChild(item);
+          }
+        }
+
+        if (bottomMapName) {
+          bottomMapName.textContent = currentMap.title;
+        }
+
+        if (mapEra) {
+          mapEra.textContent = currentMap.era;
+        }
+
+        // Update Points Counter
+        if (scoreDisplay) {
+          scoreDisplay.textContent = totalScore.toLocaleString();
+        }
+
+        // Update Hint Button State
+        /*         if (btnHint && btnHintLabel) {
+          const cost =
+            (currentMap && currentMap.hint && currentMap.hint.cost) ||
+            HINT_DEFAULT_COST;
+
+          if (usedHintsForMap.has(currentMapIndex)) {
+            btnHintLabel.textContent = "Hint Active (Re-center)";
+            btnHint.classList.remove("bg-accent", "border-accent");
+            btnHint.classList.add("bg-secondary", "border-secondary");
+            btnHint.setAttribute(
+              "title",
+              `Hint active on this map. Click to re-center.`,
+            );
+          } else {
+            btnHintLabel.textContent = `Hint (-${cost} pts)`;
+            btnHint.classList.remove("bg-secondary", "border-secondary");
+            btnHint.classList.add("bg-accent", "border-accent");
+            btnHint.setAttribute(
+              "title",
+              `Reveal 1 hint on this map (-${cost} pts)`,
+            );
+          }
+        } */
+      }
+
+      function parseEraYear(era) {
+        if (typeof era === "number") return era;
+        const str = String(era || "").trim();
+        const match = str.match(/-?\d+/);
+        if (!match) return 0;
+        const year = parseInt(match[0], 10);
+        return /\b(BC|BCE)\b/i.test(str) ? -Math.abs(year) : year;
+      }
+
+      // Render the 7 Circular Divs (Progress Balls) ordered chronologically by era
+      function renderMapSlots() {
+        mapSlotsContainer.innerHTML = "";
+
+        const timelineMaps = mapsArchive
+          .map((map, archiveIdx) => ({ map, archiveIdx }))
+          .sort((a, b) => parseEraYear(a.map.era) - parseEraYear(b.map.era));
+
+        timelineMaps.forEach(({ map, archiveIdx }) => {
+          const circle = document.createElement("div");
+          const isCurrent = archiveIdx === currentMapIndex;
+          const isUnlocked = map.unlocked;
+          const seqIdx = mapSequenceIndex[archiveIdx] || 0;
+          const isCompleted = seqIdx >= map.locations.length;
+
+          circle.className = `w-3 h-3 rounded-full flex items-center justify-center text-[9px] sm:text-[10px] font-bold transition-all shrink-0 ${
+            isCurrent
+              ? "border-2 border-accent bg-accent"
+              : isCompleted
+                ? "bg-secondary cursor-pointer"
+                : isUnlocked
+                  ? "bg-secondary cursor-pointer"
+                  : "border border-white/10 bg-black/40 text-stone-600 opacity-40 cursor-not-allowed select-none"
+          }`;
+
+          circle.dataset.era = map.era;
+          circle.dataset.index = String(map.index ?? archiveIdx + 1);
+
+          circle.setAttribute(
+            "title",
+            `${map.era} — ${map.title} (${isCompleted ? "Completed ✓ (All 4 Quarters Revealed)" : isUnlocked ? (isCurrent ? "Current" : "Unlocked - Click to switch") : "Locked"})`,
+          );
+          circle.setAttribute("aria-label", `${map.era}: ${map.title}`);
+
+          if (isUnlocked) {
+            /*  circle.textContent = isCompleted ? '✓' : (archiveIdx + 1); */
+            if (!isCurrent) {
+              circle.addEventListener("click", () => {
+                loadMap(archiveIdx);
+              });
+            }
+          } else {
+            /* circle.innerHTML = `<svg class="w-2.5 h-2.5 stroke-current" fill="none" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`; */
+          }
+
+          mapSlotsContainer.appendChild(circle);
+        });
+      }
+
+      /* ========================================================================
+       HINT LOGIC (1 HINT PER MAP BY SPENDING POINTS)
+       ======================================================================== */
+      /*       function useHint() {
+        if (isVictoryModalOpen) return;
+
+        const currentMap = mapsArchive[currentMapIndex];
+        const targetObj = getCurrentTargetLocation();
+
+        if (!currentMap || !targetObj) {
+          showToast("All 4 locations already discovered on this map!", true);
+          return;
+        }
+
+        const cost =
+          (currentMap.hint && currentMap.hint.cost) || HINT_DEFAULT_COST;
+        const hintCityName = targetObj.loc.name;
+        const hintX = targetObj.loc.xpos;
+        const hintY = targetObj.loc.ypos;
+
+        // If already unlocked for this map, re-focus target coordinates
+        if (usedHintsForMap.has(currentMapIndex)) {
+          showToast(`Hint active for ${hintCityName}`, true);
+          panToCoords(hintX, hintY);
+          return;
+        }
+
+        // Check points balance
+        if (totalScore < cost) {
+          showToast(
+            `Need ${cost} pts for a hint! (Current: ${totalScore} pts)`,
+            false,
+          );
+          return;
+        }
+
+        // Spend points and unlock hint for this map
+        totalScore -= cost;
+        usedHintsForMap.add(currentMapIndex);
+
+        updateTopHUD();
+        showToast(`💡 Hint revealed: ${hintCityName}! (-${cost} pts)`, true);
+
+        panToCoords(hintX, hintY);
+        render();
+      } */
+
+      function panToCoords(worldX, worldY) {
+        if (cameraAnimId) {
+          cancelAnimationFrame(cameraAnimId);
+          cameraAnimId = null;
+        }
+        scale = Math.max(scale, 1.15);
+        const b = getVisibleViewportBounds();
+        const centerX = b.padLeft + b.availWidth / 2;
+        const centerY = b.padTop + b.availHeight / 2;
+        panX = centerX - worldX * scale;
+        panY = centerY - worldY * scale;
+        render();
+      }
+
+      function resizeCanvas() {
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.round(window.innerWidth * dpr);
+        canvas.height = Math.round(window.innerHeight * dpr);
+        canvas.style.width = `${window.innerWidth}px`;
+        canvas.style.height = `${window.innerHeight}px`;
+        render();
+      }
+
+      /* ========================================================================
+       DISTANCE COLOR INTERPOLATION (STRICTLY RED TO YELLOW, NO GREEN)
+       - Rescaled: Predominantly red across the map
+       - Yellow ONLY when the guess is very close
+       ======================================================================== */
+      function getDistanceColor(dist) {
+        const minD = ACCEPTANCE_RADIUS; // 95
+        const maxD = 650;
+        const clamped = Math.min(Math.max(dist, minD), maxD);
+        const proximity = 1 - (clamped - minD) / (maxD - minD); // 0 (far) to 1 (close)
+
+        // Steep non-linear power scale: more red across most distances; yellow ONLY when close
+        const closeness = Math.pow(proximity, 2.5);
+
+        // Hue strictly between 0 (Pure Red) and 52 (Golden Yellow). Strictly no green.
+        const hue = Math.round(closeness * 52);
+
+        return {
+          fill: `hsla(${hue}, 95%, 50%, 0.38)`,
+          stroke: `hsl(${hue}, 95%, 52%)`,
+          center: `hsl(${hue}, 100%, 55%)`,
+        };
+      }
+
+      /* ========================================================================
+       MAIN CANVAS RENDER
+       - Draws war fog PNG texture over unrevealed map area
+       - Fades in newly revealed quarters with smooth opacity transition
+       - When all 4 pins discovered: reveal all map
+       ======================================================================== */
+      function render() {
+        const dpr = window.devicePixelRatio || 1;
+
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        drawBackgroundDots(dpr);
+
+        // Apply Pan & Zoom Transform
+        ctx.setTransform(
+          scale * dpr,
+          0,
+          0,
+          scale * dpr,
+          panX * dpr,
+          panY * dpr,
+        );
+
+        let needsNextFrame = false;
+
+        if (isImageLoaded) {
+          const fullyDiscovered = isMapFullyDiscovered();
+          const W = mapImg.width;
+          const H = mapImg.height;
+          const mx = W / 2;
+          const my = H / 2;
+          const now = performance.now();
+
+          // 1. DRAW WAR FOG PARCHMENT TEXTURE ACROSS ENTIRE MAP BOUNDARY [0, 0, W, H]
+          ctx.save();
+          /*           ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
+          ctx.shadowBlur = 40 / scale;
+          ctx.shadowOffsetY = 15 / scale;
+ */
+          if (isFogLoaded && fogImg.complete) {
+            if (!fogPattern) {
+              try {
+                fogPattern = ctx.createPattern(fogImg, "repeat");
+              } catch (_) {}
+            }
+            if (fogPattern) {
+              ctx.fillStyle = fogPattern;
+              ctx.fillRect(0, 0, W, H);
+              // Warm antique glaze to give depth to the uncharted fog
+              /*  ctx.fillStyle = "rgba(18, 14, 10, 0.45)"; */
+              ctx.fillRect(0, 0, W, H);
+            } else {
+              ctx.fillStyle = "#000000";
+              ctx.fillRect(0, 0, W, H);
+            }
+          } else {
+            ctx.fillStyle = "#D3AD78";
+            ctx.fillRect(0, 0, W, H);
+          }
+
+          /*      ctx.shadowColor = "transparent";
+          ctx.lineWidth = 2 / scale;
+          ctx.strokeStyle = "rgba(212, 175, 55, 0.25)";
+          ctx.strokeRect(0, 0, W, H);
+          ctx.restore(); */
+
+          const revealedQuarters = getRevealedQuarters();
+          const revealedKeys = new Set(revealedQuarters.map((q) => q.key));
+
+          // 2. DRAW "TERRA INCOGNITA" WATERMARK ON UNREVEALED QUARTERS
+          if (!fullyDiscovered) {
+            const allQuarterRects = [
+              { key: "TL", x: 0, y: 0, w: mx, h: my },
+              { key: "TR", x: mx, y: 0, w: mx, h: my },
+              { key: "BL", x: 0, y: my, w: mx, h: my },
+              { key: "BR", x: mx, y: my, w: mx, h: my },
+            ];
+
+            allQuarterRects.forEach((q) => {
+              if (!revealedKeys.has(q.key)) {
+                const cx = q.x + q.w / 2;
+                const cy = q.y + q.h / 2;
+                ctx.save();
+                ctx.font = `italic 700 ${Math.max(13, 20 / scale)}px "Palatino Linotype", Georgia, serif`;
+                ctx.fillStyle = "rgba(212, 175, 55, 0.16)";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText("TERRA INCOGNITA", cx, cy);
+                ctx.restore();
+              }
+            });
+          }
+
+          // 3. DRAW REVEALED QUARTERS WITH OPACITY FADE
+          revealedQuarters.forEach((q) => {
+            let alpha = 1.0;
+            const revealTime =
+              (mapQuarterRevealTimes[currentMapIndex] &&
+                mapQuarterRevealTimes[currentMapIndex][q.key]) ||
+              0;
+            if (revealTime > 0) {
+              const elapsed = now - revealTime;
+              if (elapsed < FADE_DURATION) {
+                const progress = Math.max(
+                  0,
+                  Math.min(1, elapsed / FADE_DURATION),
+                );
+                alpha = Math.sin((progress * Math.PI) / 2); // silky smooth ease-out fade
+                needsNextFrame = true;
+              }
+            }
+
+            // Draw clipped slice of map image with fading alpha
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(q.x, q.y, q.w, q.h);
+            ctx.clip();
+            ctx.globalAlpha = alpha;
+            ctx.drawImage(mapImg, 0, 0);
+            ctx.restore();
+
+            // Quarter golden outline with matching alpha
+            ctx.save();
+            /*             ctx.strokeStyle = q.isTarget
+              ? `rgba(245, 158, 11, ${0.75 * alpha})`
+              : `rgba(212, 175, 55, ${0.4 * alpha})`;
+            ctx.lineWidth = (q.isTarget ? 2.5 : 1.5) / scale;
+            ctx.strokeRect(q.x, q.y, q.w, q.h); */
+            ctx.restore();
+          });
+
+          // 4. QUADRANT DIVIDER DASHED LINES ACROSS FULL MAP
+          /*           ctx.save();
+          ctx.strokeStyle = fullyDiscovered
+            ? "rgba(212, 175, 55, 0.2)"
+            : "rgba(212, 175, 55, 0.3)";
+          ctx.lineWidth = 1.5 / scale;
+          ctx.setLineDash([8 / scale, 6 / scale]);
+          ctx.beginPath();
+          ctx.moveTo(mx, 0);
+          ctx.lineTo(mx, H);
+          ctx.moveTo(0, my);
+          ctx.lineTo(W, my);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore(); */
+
+          // 5. FULLY DISCOVERED GOLDEN PERIMETER BORDER
+          /*           if (fullyDiscovered) {
+            ctx.save();
+            ctx.strokeStyle = "rgba(212, 175, 55, 0.5)";
+            ctx.lineWidth = 2.5 / scale;
+            ctx.strokeRect(0, 0, W, H);
+            ctx.restore();
+          } */
+
+          // Draw persistent wrong marks (strictly red to yellow, no green)
+          drawPersistentWrongMarks();
+
+          // Draw Revealed Hint Marker if active on this map
+          /*           if (usedHintsForMap.has(currentMapIndex)) {
+            const targetObj = getCurrentTargetLocation();
+            if (targetObj) {
+              drawHintMarker(
+                targetObj.loc.xpos,
+                targetObj.loc.ypos,
+                targetObj.loc.name,
+              );
+            }
+          } */
+
+          // Draw Successful Completed Markers in Sequence
+          completedMarkers.forEach((m) => {
+            drawDiscoveredMarker(m.x, m.y, m.asset);
+          });
+
+          // Inspector cursor reticle
+          if (
+            inspectorMode &&
+            hoverCoords.x >= 0 &&
+            hoverCoords.x <= mapImg.width &&
+            hoverCoords.y >= 0 &&
+            hoverCoords.y <= mapImg.height
+          ) {
+            drawInspectorReticle(hoverCoords.x, hoverCoords.y);
+          }
+        }
+
+        ctx.restore();
+
+        // If any quarter is currently fading and no camera animation is driving frames, schedule next frame
+        if (needsNextFrame && !cameraAnimId) {
+          requestAnimationFrame(render);
+        }
+      }
+
+      /* ========================================================================
+       DRAW WRONG GUESS MARKS
+       - Colored dynamically with red and yellow only (no green)
+       - Pixel distance text removed
+       ======================================================================== */
+      function drawPersistentWrongMarks() {
+        if (wrongMarks.length === 0) return;
+
+        const s = 1 / scale;
+        const arm = 5 * s;
+
+        ctx.save();
+        wrongMarks.forEach((pt) => {
+          const col = getDistanceColor(pt.dist);
+
+          // Outer halo
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 8 * s, 0, Math.PI * 2);
+          ctx.fillStyle = col.fill;
+          ctx.fill();
+          ctx.strokeStyle = col.stroke;
+          ctx.lineWidth = 1.5 * s;
+          ctx.stroke();
+
+          // Solid center dot
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 3 * s, 0, Math.PI * 2);
+          ctx.fillStyle = col.center;
+          ctx.fill();
+
+          // Crisp 'X' in matching chromatic hue
+          ctx.beginPath();
+          ctx.moveTo(pt.x - arm, pt.y - arm);
+          ctx.lineTo(pt.x + arm, pt.y + arm);
+          ctx.moveTo(pt.x + arm, pt.y - arm);
+          ctx.lineTo(pt.x - arm, pt.y + arm);
+          ctx.strokeStyle = col.stroke;
+          ctx.lineWidth = 1.5 * s;
+          ctx.stroke();
+        });
+        ctx.restore();
+      }
+
+      /* ========================================================================
+       DRAW REVEALED HINT MARKER (BEACON TARGET)
+       ======================================================================== */
+      /*       function drawHintMarker(x, y, city) {
+        ctx.save();
+        const s = 1 / scale;
+
+        // Outer dashed beacon aura
+        ctx.beginPath();
+        ctx.arc(x, y, 22 * s, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(245, 158, 11, 0.22)";
+        ctx.fill();
+        ctx.strokeStyle = "#f59e0b";
+        ctx.lineWidth = 1.5 * s;
+        ctx.setLineDash([5 * s, 3.5 * s]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Glowing inner beacon circle
+        ctx.beginPath();
+        ctx.arc(x, y, 9 * s, 0, Math.PI * 2);
+        ctx.fillStyle = "#f59e0b";
+        ctx.fill();
+        ctx.strokeStyle = "#fff9ea";
+        ctx.lineWidth = 2 * s;
+        ctx.stroke();
+
+        // Compass reticle crosshair ticks
+        ctx.beginPath();
+        ctx.moveTo(x, y - 15 * s);
+        ctx.lineTo(x, y - 9 * s);
+        ctx.moveTo(x, y + 9 * s);
+        ctx.lineTo(x, y + 15 * s);
+        ctx.moveTo(x - 15 * s, y);
+        ctx.lineTo(x - 9 * s);
+        ctx.moveTo(x + 9 * s);
+        ctx.lineTo(x + 15 * s);
+        ctx.strokeStyle = "#f59e0b";
+        ctx.lineWidth = 2 * s;
+        ctx.stroke();
+
+        // Label Pill: 💡 HINT: [City]
+        const label = `💡 HINT: ${city}`;
+        ctx.font = `bold ${Math.max(10, 12 * s)}px "Palatino Linotype", Georgia, serif`;
+        ctx.textAlign = "center";
+        const tw = ctx.measureText(label).width;
+
+        ctx.fillStyle = "rgba(18, 15, 11, 0.94)";
+        ctx.fillRect(x - tw / 2 - 8 * s, y - 36 * s, tw + 16 * s, 20 * s);
+        ctx.strokeStyle = "#f59e0b";
+        ctx.lineWidth = 1.5 * s;
+        ctx.strokeRect(x - tw / 2 - 8 * s, y - 36 * s, tw + 16 * s, 20 * s);
+
+        ctx.fillStyle = "#fff9ea";
+        ctx.fillText(label, x, y - 22 * s);
+
+        ctx.restore();
+      } */
+
+      // Discovered Location Marker — per-location SVG asset, no label pill
+      function drawDiscoveredMarker(x, y, asset) {
+        ctx.save();
+        const s = 1 / scale;
+        const pinSize = 24 * s; // half-width/height of the icon
+
+        const img = getAssetImage(asset || "images/map_home.svg");
+        if (img.complete && img.naturalWidth > 0) {
+          // Draw the SVG icon centred on the pin coordinate
+          ctx.drawImage(
+            img,
+            x - pinSize,
+            y - pinSize,
+            pinSize * 2,
+            pinSize * 2,
+          );
+        } else {
+          // Fallback: simple golden dot while SVG loads; re-render when ready
+          ctx.beginPath();
+          ctx.arc(x, y, 8 * s, 0, Math.PI * 2);
+          ctx.fillStyle = "#f7df94";
+          ctx.fill();
+          img.onload = () => render();
+        }
+
+        ctx.restore();
+      }
+
+      // Inspector Crosshair
+      function drawInspectorReticle(x, y) {
+        ctx.save();
+        const s = 1 / scale;
+        ctx.strokeStyle = "#ef4444";
+        ctx.lineWidth = 1.5 * s;
+
+        ctx.beginPath();
+        ctx.arc(x, y, 8 * s, 0, Math.PI * 2);
+        ctx.moveTo(x - 16 * s, y);
+        ctx.lineTo(x + 16 * s, y);
+        ctx.moveTo(x, y - 16 * s);
+        ctx.lineTo(x, y + 16 * s);
+        ctx.stroke();
+
+        ctx.font = `bold ${Math.max(10, 11 * s)}px monospace`;
+        ctx.fillStyle = "#ef4444";
+        ctx.fillText(
+          `x:${Math.round(x)} y:${Math.round(y)}`,
+          x + 10 * s,
+          y - 10 * s,
+        );
+
+        ctx.restore();
+      }
+
+      function drawBackgroundDots(dpr) {
+        const gridSize = 45 * scale * dpr;
+        if (gridSize < 12) return;
+
+        const startX = (panX * dpr) % gridSize;
+        const startY = (panY * dpr) % gridSize;
+
+        ctx.fillStyle = "rgba(212, 175, 55, 0.04)";
+        for (let x = startX; x < canvas.width; x += gridSize) {
+          for (let y = startY; y < canvas.height; y += gridSize) {
+            ctx.fillRect(x - 1, y - 1, 2, 2);
+          }
+        }
+      }
+
+      /* ========================================================================
+       MAP CLICK HANDLING & QUARTER DISCOVERY
+       ======================================================================== */
+      function handleMapClick(clientX, clientY) {
+        if (!isImageLoaded || isVictoryModalOpen) return;
+
+        const worldX = (clientX - panX) / scale;
+        const worldY = (clientY - panY) / scale;
+
+        // Ignore clicks outside the map image
+        if (
+          worldX < 0 ||
+          worldX > mapImg.width ||
+          worldY < 0 ||
+          worldY > mapImg.height
+        ) {
+          return;
+        }
+
+        // If in coordinate inspector mode, copy exact coordinates for authoring
+        if (inspectorMode) {
+          const roundedX = Math.round(worldX);
+          const roundedY = Math.round(worldY);
+          const snippet = `{ xpos: ${roundedX}, ypos: ${roundedY} }`;
+          navigator.clipboard.writeText(snippet).catch(() => {});
+          copiedNotice.textContent = `Copied: ${snippet}`;
+          setTimeout(() => {
+            copiedNotice.textContent = "";
+          }, 2500);
+          return;
+        }
+
+        // If map is not fully discovered, player must click inside the unmasked quarters!
+        if (!isMapFullyDiscovered()) {
+          const revealedQuarters = getRevealedQuarters();
+          const isInsideRevealed = revealedQuarters.some(
+            (q) =>
+              worldX >= q.x &&
+              worldX <= q.x + q.w &&
+              worldY >= q.y &&
+              worldY <= q.y + q.h,
+          );
+          if (!isInsideRevealed) {
+            showToast(
+              "Uncharted territory! Search within the revealed quarter of the map.",
+              false,
+            );
+            return;
+          }
+        }
+
+        const targetObj = getCurrentTargetLocation();
+        if (!targetObj) return;
+
+        const targetLoc = targetObj.loc;
+        const dist = Math.hypot(
+          worldX - targetLoc.xpos,
+          worldY - targetLoc.ypos,
+        );
+
+        if (dist <= ACCEPTANCE_RADIUS) {
+          // CORRECT GUESS IN SEQUENCE
+          const accuracyRatio = Math.max(0, 1 - dist / ACCEPTANCE_RADIUS);
+          const awardedPoints = Math.max(
+            100,
+            Math.round(1000 * Math.pow(accuracyRatio, 1.2)),
+          );
+
+          totalScore += awardedPoints;
+
+          // Record completed marker
+          const markerRecord = {
+            x: targetLoc.xpos,
+            y: targetLoc.ypos,
+            name: targetLoc.name,
+            score: awardedPoints,
+            asset: targetLoc.asset || "images/map_home.svg",
+          };
+          completedMarkers.push(markerRecord);
+          mapCompletedMarkers[currentMapIndex].push(markerRecord);
+
+          // Advance sequence
+          const nextSeqIdx = targetObj.index + 1;
+          mapSequenceIndex[currentMapIndex] = nextSeqIdx;
+          const currentMap = mapsArchive[currentMapIndex];
+          const isSequenceComplete = nextSeqIdx >= targetObj.total;
+
+          if (!isSequenceComplete) {
+            // Intermediate location found! Reveal next quarter with opacity fade
+            const nextLoc = currentMap.locations[nextSeqIdx];
+            recordQuarterReveal(currentMapIndex, nextLoc.quarter, true);
+            showToast(
+              `★ ${targetLoc.name} found! (+${awardedPoints} pts). New quarter revealed: ${nextLoc.name} (${nextSeqIdx + 1}/4)`,
+              true,
+            );
+            updateTopHUD();
+
+            // Smoothly dezoom from the map to view the newly revealed quarter in full context
+            dezoomToOverview(950);
+          } else {
+            // FINAL (4TH) PIN DISCOVERED: UNLOCK NEW MAP & REVEAL ALL MAP & SHOW VICTORY MODAL
+            recordQuarterReveal(currentMapIndex, targetLoc.quarter, false);
+            dezoomToOverview(950);
+            triggerMapVictory(targetLoc, awardedPoints, dist);
+          }
+        } else {
+          // WRONG GUESS (within revealed quarter)
+          handleWrongGuess(worldX, worldY, dist);
+        }
+
+        render();
+      }
+
+      // Feedback Toast (handles wrong guesses & intermediate sequence celebrations)
+      let toastTimeout;
+
+      function showToast(msg, isSuccess = false) {
+        wrongToastMsg.textContent = msg;
+        if (isSuccess) {
+          wrongToast.className =
+            "absolute top-[3.65rem] md:top-[4.1rem] left-1/2 -translate-x-1/2 z-40 bg-[#16120d]/95 border border-amber-500 text-[#f7df94] px-3 sm:px-4 py-1 sm:py-1.5 rounded-xl text-xs sm:text-sm font-bold shadow-lg shadow-black/60 flex items-center gap-1.5 sm:gap-2 pointer-events-none transition-opacity duration-150 opacity-100 max-w-[90vw] text-center";
+          wrongToast.firstElementChild.innerHTML = "&#9733;";
+        } else {
+          wrongToast.className =
+            "absolute top-[3.65rem] md:top-[4.1rem] left-1/2 -translate-x-1/2 z-40 bg-[#2d0e0e]/95 border border-red-500 text-red-200 px-3 sm:px-4 py-1 sm:py-1.5 rounded-xl text-xs sm:text-sm font-bold shadow-lg shadow-red-950/50 flex items-center gap-1.5 sm:gap-2 pointer-events-none transition-opacity duration-150 opacity-100 max-w-[90vw] text-center";
+          wrongToast.firstElementChild.innerHTML = "&times;";
+        }
+
+        clearTimeout(toastTimeout);
+        toastTimeout = setTimeout(() => {
+          wrongToast.classList.remove("opacity-100");
+          wrongToast.classList.add("opacity-0");
+        }, 1800);
+      }
+
+      function handleWrongGuess(worldX, worldY, dist) {
+        const roundedDist = Math.round(dist);
+        wrongMarks.push({ x: worldX, y: worldY, dist: roundedDist });
+
+        totalScore = Math.max(0, totalScore - WRONG_PENALTY);
+        updateTopHUD();
+
+        const proximity = Math.max(
+          0,
+          1 - (dist - ACCEPTANCE_RADIUS) / (650 - ACCEPTANCE_RADIUS),
+        );
+        let feedback = `Wrong location! (-${WRONG_PENALTY} pts)`;
+        if (proximity > 0.75) {
+          feedback = `Very close! Warmer... (-${WRONG_PENALTY} pts)`;
+        } else if (proximity > 0.45) {
+          feedback = `Getting warmer... (-${WRONG_PENALTY} pts)`;
+        }
+
+        showToast(feedback, false);
+      }
+
+      /* ========================================================================
+       VICTORY POPUP IN CENTER OF MAP (BLOCKS MAP INTERACTIONS)
+       ======================================================================== */
+      function triggerMapVictory(targetLoc, score, dist) {
+        const current = mapsArchive[currentMapIndex];
+        const targetMap = targetLoc.unlocksMapId
+          ? mapsArchive.find((m) => m.id === targetLoc.unlocksMapId)
+          : null;
+
+        if (targetMap) {
+          targetMap.unlocked = true;
+          newlyUnlockedMapId = targetMap.id;
+          renderMapSlots();
+        }
+
+        updateTopHUD();
+
+        // Configure Victory Modal
+        if (victoryMapTitle) {
+          victoryMapTitle.textContent = current.title;
+        }
+        if (victoryEra) {
+          victoryEra.textContent = current.era;
+        }
+
+        if (targetMap) {
+          victoryUnlockedBanner?.classList.remove("hidden");
+          if (victoryUnlockedName) {
+            victoryUnlockedName.textContent = `${targetMap.title} (${targetMap.era})`;
+          }
+          if (victoryAwardedPts) {
+            victoryAwardedPts.textContent = `+${score.toLocaleString()} pts`;
+          }
+          btnVictoryTravel?.classList.remove("hidden");
+        } else {
+          // Finale or no further unlocks
+          victoryUnlockedBanner?.classList.add("hidden");
+          btnVictoryTravel?.classList.add("hidden");
+        }
+
+        // Open Center Overlay & Block Interactions
+        isVictoryModalOpen = true;
+        if (victoryCard) {
+          victoryCard.classList.remove("opacity-0", "pointer-events-none");
+          victoryCard.classList.add("opacity-100", "pointer-events-auto");
+        }
+        /*       victoryCard.classList.remove('scale-95');
+      victoryCard.classList.add('scale-100'); */
+      }
+
+      function closeVictoryModal() {
+        isVictoryModalOpen = false;
+        victoryCard.classList.remove("opacity-100", "pointer-events-auto");
+        victoryCard.classList.add("opacity-0", "pointer-events-none");
+        /*       victoryCard.classList.remove('scale-100');
+      victoryCard.classList.add('scale-95'); */
+        render();
+      }
+
+      // Pan & Zoom Mechanics
+      function zoomToPoint(newScale, clientX, clientY) {
+        if (isVictoryModalOpen) return;
+        if (cameraAnimId) {
+          cancelAnimationFrame(cameraAnimId);
+          cameraAnimId = null;
+        }
+        newScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, newScale));
+        if (newScale === scale) return;
+
+        const worldX = (clientX - panX) / scale;
+        const worldY = (clientY - panY) / scale;
+
+        scale = newScale;
+        panX = clientX - worldX * scale;
+        panY = clientY - worldY * scale;
+
+        updateTopHUD();
+        render();
+      }
+
+      // Computes visible viewport bounds excluding top navbar and visible HUD panel
+      function getVisibleViewportBounds() {
+        const isDesktop = window.innerWidth >= 768;
+        const navH = topNavbar ? topNavbar.offsetHeight : 48;
+        const panelW =
+          !isHudHidden && isDesktop && hudPanel ? hudPanel.offsetWidth : 0;
+        const panelH =
+          !isHudHidden && !isDesktop && hudPanel ? hudPanel.offsetHeight : 0;
+
+        const padLeft = panelW + (isDesktop ? 32 : 16);
+        const padRight = isDesktop ? 32 : 16;
+        const padTop = navH + (isDesktop ? 24 : 16);
+        const padBottom = panelH + (isDesktop ? 24 : 16);
+
+        return {
+          padLeft,
+          padRight,
+          padTop,
+          padBottom,
+          availWidth: Math.max(window.innerWidth - padLeft - padRight, 100),
+          availHeight: Math.max(window.innerHeight - padTop - padBottom, 100),
+        };
+      }
+
+      // Calculates comfortable overview framing so map starts less zoomed and dezooms cleanly
+      function getOverviewTransform() {
+        if (!isImageLoaded || !mapImg.width || !mapImg.height) {
+          return { scale: 1, panX: 0, panY: 0 };
+        }
+
+        const b = getVisibleViewportBounds();
+        const scaleX = b.availWidth / mapImg.width;
+        const scaleY = b.availHeight / mapImg.height;
+        const fitScale = Math.min(scaleX, scaleY);
+
+        const fitPanX =
+          b.padLeft + (b.availWidth - mapImg.width * fitScale) / 2;
+        const fitPanY =
+          b.padTop + (b.availHeight - mapImg.height * fitScale) / 2;
+
+        return { scale: fitScale, panX: fitPanX, panY: fitPanY };
+      }
+
+      function fitToScreen() {
+        if (cameraAnimId) {
+          cancelAnimationFrame(cameraAnimId);
+          cameraAnimId = null;
+        }
+        const t = getOverviewTransform();
+        scale = t.scale;
+        panX = t.panX;
+        panY = t.panY;
+
+        updateTopHUD();
+        render();
+      }
+
+      // Smoothly dezooms camera back to overview when a pin is discovered
+      function dezoomToOverview(duration = 950) {
+        const target = getOverviewTransform();
+        animateCamera(target.scale, target.panX, target.panY, duration);
+      }
+
+      function animateCamera(
+        targetScale,
+        targetPanX,
+        targetPanY,
+        duration = 950,
+      ) {
+        if (cameraAnimId) {
+          cancelAnimationFrame(cameraAnimId);
+          cameraAnimId = null;
+        }
+
+        const startScale = scale;
+        const startPanX = panX;
+        const startPanY = panY;
+        const startTime = performance.now();
+
+        function easeOutCubic(t) {
+          return 1 - Math.pow(1 - t, 3);
+        }
+
+        function step(now) {
+          const elapsed = now - startTime;
+          const progress = Math.min(1, elapsed / duration);
+          const ease = easeOutCubic(progress);
+
+          scale = startScale + (targetScale - startScale) * ease;
+          panX = startPanX + (targetPanX - startPanX) * ease;
+          panY = startPanY + (targetPanY - startPanY) * ease;
+
+          render();
+
+          if (progress < 1) {
+            cameraAnimId = requestAnimationFrame(step);
+          } else {
+            cameraAnimId = null;
+            render();
+          }
+        }
+
+        cameraAnimId = requestAnimationFrame(step);
+      }
+
+      function resetZoom() {
+        if (!isImageLoaded || isVictoryModalOpen) return;
+        if (cameraAnimId) {
+          cancelAnimationFrame(cameraAnimId);
+          cameraAnimId = null;
+        }
+        scale = 1;
+        panX = (window.innerWidth - mapImg.width) / 2;
+        panY = (window.innerHeight - mapImg.height) / 2;
+        updateTopHUD();
+        render();
+      }
+
+      // Pointer Events (Mobile Touch & Mouse Gestures)
+      canvas.addEventListener("pointerdown", (e) => {
+        if (isVictoryModalOpen) return;
+        if (cameraAnimId) {
+          cancelAnimationFrame(cameraAnimId);
+          cameraAnimId = null;
+        }
+        canvas.setPointerCapture(e.pointerId);
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 1) {
+          isDragging = true;
+          pointerDownPos = { x: e.clientX, y: e.clientY };
+          dragStartX = e.clientX - panX;
+          dragStartY = e.clientY - panY;
+        } else if (activePointers.size === 2) {
+          isDragging = false;
+          const pts = Array.from(activePointers.values());
+          pinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+          pinchStartScale = scale;
+          pinchCenter = {
+            x: (pts[0].x + pts[1].x) / 2,
+            y: (pts[0].y + pts[1].y) / 2,
+          };
+        }
+      });
+
+      canvas.addEventListener("pointermove", (e) => {
+        if (isVictoryModalOpen) return;
+        hoverCoords = {
+          x: (e.clientX - panX) / scale,
+          y: (e.clientY - panY) / scale,
+        };
+
+        if (inspectorMode) {
+          coordsDisplay.textContent = `X: ${Math.round(hoverCoords.x)}, Y: ${Math.round(hoverCoords.y)} (Click to copy)`;
+          render();
+        }
+
+        if (!activePointers.has(e.pointerId)) return;
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 1 && isDragging) {
+          const moveDist = Math.hypot(
+            e.clientX - pointerDownPos.x,
+            e.clientY - pointerDownPos.y,
+          );
+          if (moveDist > 6) {
+            canvas.classList.add("cursor-grabbing");
+          }
+          panX = e.clientX - dragStartX;
+          panY = e.clientY - dragStartY;
+          render();
+        } else if (activePointers.size === 2) {
+          const pts = Array.from(activePointers.values());
+          const currentDist = Math.hypot(
+            pts[0].x - pts[1].x,
+            pts[0].y - pts[1].y,
+          );
+          const currentCenter = {
+            x: (pts[0].x + pts[1].x) / 2,
+            y: (pts[0].y + pts[1].y) / 2,
+          };
+
+          if (pinchStartDist > 0) {
+            const newScale = pinchStartScale * (currentDist / pinchStartDist);
+            zoomToPoint(newScale, currentCenter.x, currentCenter.y);
+            panX += currentCenter.x - pinchCenter.x;
+            panY += currentCenter.y - pinchCenter.y;
+            pinchCenter = currentCenter;
+            render();
+          }
+        }
+      });
+
+      const handlePointerEnd = (e) => {
+        if (isVictoryModalOpen) return;
+        if (activePointers.has(e.pointerId)) {
+          if (activePointers.size === 1 && isDragging) {
+            const moveDist = Math.hypot(
+              e.clientX - pointerDownPos.x,
+              e.clientY - pointerDownPos.y,
+            );
+            const tapTolerance = e.pointerType === "touch" ? 10 : 6;
+            if (moveDist < tapTolerance) {
+              handleMapClick(e.clientX, e.clientY);
+            }
+          }
+        }
+
+        activePointers.delete(e.pointerId);
+        try {
+          canvas.releasePointerCapture(e.pointerId);
+        } catch (_) {}
+
+        canvas.classList.remove("cursor-grabbing");
+
+        if (activePointers.size === 0) {
+          isDragging = false;
+        } else if (activePointers.size === 1) {
+          const remaining = Array.from(activePointers.values())[0];
+          dragStartX = remaining.x - panX;
+          dragStartY = remaining.y - panY;
+          isDragging = true;
+        }
+      };
+
+      canvas.addEventListener("pointerup", handlePointerEnd);
+      canvas.addEventListener("pointercancel", handlePointerEnd);
+
+      canvas.addEventListener(
+        "wheel",
+        (e) => {
+          e.preventDefault();
+          if (isVictoryModalOpen) return;
+          if (cameraAnimId) {
+            cancelAnimationFrame(cameraAnimId);
+            cameraAnimId = null;
+          }
+          const zoomFactor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+          zoomToPoint(scale * zoomFactor, e.clientX, e.clientY);
+        },
+        { passive: false },
+      );
+
+      // Zoom Controls
+      btnZoomIn.addEventListener("click", () => {
+        if (cameraAnimId) {
+          cancelAnimationFrame(cameraAnimId);
+          cameraAnimId = null;
+        }
+        zoomToPoint(
+          scale * 1.25,
+          window.innerWidth / 2,
+          window.innerHeight / 2,
+        );
+      });
+      btnZoomOut.addEventListener("click", () => {
+        if (cameraAnimId) {
+          cancelAnimationFrame(cameraAnimId);
+          cameraAnimId = null;
+        }
+        zoomToPoint(
+          scale / 1.25,
+          window.innerWidth / 2,
+          window.innerHeight / 2,
+        );
+      });
+
+      // Keyboard Shortcuts
+      window.addEventListener("keydown", (e) => {
+        if (isVictoryModalOpen) {
+          if (e.key === "Escape") closeVictoryModal();
+          return;
+        }
+
+        if (e.key === "+" || e.key === "=") {
+          zoomToPoint(
+            scale * 1.2,
+            window.innerWidth / 2,
+            window.innerHeight / 2,
+          );
+        } else if (e.key === "-" || e.key === "_") {
+          zoomToPoint(
+            scale / 1.2,
+            window.innerWidth / 2,
+            window.innerHeight / 2,
+          );
+        } else if (e.key === "0") {
+          resetZoom();
+        } else if (e.key.toLowerCase() === "f") {
+          fitToScreen();
+        } else if (e.key.toLowerCase() === "i") {
+          inspectorMode = !inspectorMode;
+          inspectorPanel.classList.toggle("hidden");
+          render();
+        }
+      });
+
+      window.addEventListener("resize", resizeCanvas);
+
+      resizeCanvas();
+    </script>
+  </body>
+</html>

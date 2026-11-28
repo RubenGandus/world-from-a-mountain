@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>the world from a mountain</title>
+ <link href="./output.css" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            serif: ['Palatino Linotype', 'Book Antiqua', 'Palatino', 'Georgia', 'serif'],
+          }
+        }
+      }
+    };
+  </script>
+</head>
+<body class="overflow-clip h-screen bg-dark font-serif text-[#ede2c9] items-center justify-center text-center ">
+      <a 
+      href="info.html"  class="absolute bottom-0 right-0">  <img 
+    src="images/info_home.png" 
+    alt="Map of the world from a mountain"
+    class=" w-60"
+  /></a>
+  <img 
+    src="images/map_home.png" 
+    alt="Map of the world from a mountain"
+    class="mx-auto w-[90vw] md:w-[50vw]"
+  />
+  <main class="flex flex-col items-center justify-center w-full my-auto mt-5">
+    <h1 class="text-4xl  font-title sm:text-6xl md:text-7xl  text-text">
+      the <span class="text-main">world</span><br/>  from a mountain
+    </h1>
+    <p class=" font-serif text-text/80 mb-10">
+      A spatial experience to discover how ancient people described earth
+    </p>
+    <a 
+      href="game.html" 
+      class="inline-flex items-center justify-center px-12 text-2xl py-4 bg-accent text-white uppercase ">
+      Start
+    </a>
+  </main>
+</body>
+</html>
