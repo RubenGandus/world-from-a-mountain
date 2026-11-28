@@ -425,24 +425,24 @@
         return assetImgCache.get(src);
       }
 
-      // TEXTURES: repeating tiles built once from SVGs; they move and zoom with the map.
-      // Swap a *_SRC for another SVG (e.g. clouds for the fog) and tune its values.
+      // TEXTURES: two repeating tiles built once from images in images/; they move and
+      // zoom with the map. Swap a src for another image (e.g. clouds for the fog) and tune it.
+      const BACKGROUND_TEXTURE = {
+        // fills the canvas, and shows through the map's transparent parts in revealed areas
+        src: "images/map_home.svg",
+        color: "#e8d4b8", // tile background, and the fill until the tile loads
+        tilesAcross: 10, // how many tiles fit across the map's width
+        iconSize: 0.55, // image size as a share of the tile (1 = fills the tile)
+        opacity: 0.12,
+        pattern: null,
+      };
       const FOG_TEXTURE = {
         // covers the parts of the map not revealed yet
         src: "images/ph_pin.svg",
-        color: "#D3AD78", // tile background, and the fill until the tile loads
-        tilesAcross: 14, // how many tiles fit across the map's width
-        iconSize: 0.3, // SVG size as a share of the tile (1 = fills the tile)
+        color: "#D3AD78",
+        tilesAcross: 14,
+        iconSize: 0.3,
         opacity: 0.18,
-        pattern: null,
-      };
-      const UNDER_MAP_TEXTURE = {
-        // shows through the transparent parts of the map inside revealed areas
-        src: "images/under_map_tile.svg",
-        color: "#ede2c9",
-        tilesAcross: 24,
-        iconSize: 1,
-        opacity: 1,
         pattern: null,
       };
       const TEXTURE_TILE_PX = 128; // tile resolution in pixels
@@ -463,8 +463,8 @@
         };
         img.src = texture.src;
       }
+      loadTexture(BACKGROUND_TEXTURE);
       loadTexture(FOG_TEXTURE);
-      loadTexture(UNDER_MAP_TEXTURE);
 
       // Fill style for a texture, with one tile sized in map units (map width W)
       function textureFill(texture, W) {
@@ -1212,6 +1212,11 @@
           const isZooming = now - lastScaleChangeAt < ZOOM_SETTLE_MS;
           const mapSource = isZooming && mapCache ? mapCache : mapImg;
 
+          // 0. BACKGROUND TEXTURE ACROSS THE WHOLE VISIBLE CANVAS
+          const backgroundFill = textureFill(BACKGROUND_TEXTURE, W);
+          ctx.fillStyle = backgroundFill;
+          ctx.fillRect(-panX / scale, -panY / scale, window.innerWidth / scale, window.innerHeight / scale);
+
           // 1. DRAW THE FOG OF WAR ACROSS THE WHOLE MAP [0, 0, W, H]
           ctx.fillStyle = textureFill(FOG_TEXTURE, W);
           ctx.fillRect(0, 0, W, H);
@@ -1256,10 +1261,10 @@
             }
           });
 
-          // The under-map texture first, then the map on top of it
-          const underFill = textureFill(UNDER_MAP_TEXTURE, W);
+          // A revealed area is a hole in the fog: the background (aligned with the rest
+          // of the canvas) shows through the map's transparent parts
           const drawRevealedMap = () => {
-            ctx.fillStyle = underFill;
+            ctx.fillStyle = backgroundFill;
             ctx.fillRect(0, 0, W, H);
             ctx.drawImage(mapSource, 0, 0, W, H);
           };

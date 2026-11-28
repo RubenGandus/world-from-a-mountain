@@ -1,5 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <!-- Placeholder texture shown beneath the map's transparent parts. Tiles seamlessly. -->
-  <rect width="64" height="64" fill="#ede2c9"/>
-  <path d="M-16 16 L16 -16 M0 64 L64 0 M48 80 L80 48" stroke="#c9a873" stroke-width="2" stroke-opacity="0.45"/>
-</svg>
